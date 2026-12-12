@@ -10,6 +10,11 @@ name: Nightly Build
 #   prepare —— 计算版本号 + 早退检测 + JDK + 迁移/插件对账（只跑一次），产出 ver/tag/sha/skip/prev_sha 供下游复用
 #   build   —— matrix 三个 beta 包（universal / armsolo / x86solo）并行构建，各自 upload-artifact
 #   release —— needs: [prepare, build]，等三个产物全部就绪后 download-artifact 汇总、拼 README、发布到测试版仓库
+# 自建镜像 gh.qlyyz.xyz 的签名密钥（BuildConfig.GH_PROXY_SECRET 的注入源）。
+# Secrets 里没有该键时注入空串：应用自动退回直连，不会被镜像的 401 卡住。
+env:
+  GH_PROXY_SECRET: ${{ secrets.GH_PROXY_SECRET }}
+
 on:
   schedule:
     # 北京时间 6:00 / 12:00 / 18:00（= UTC 前一天22:00 / 当天4:00 / 10:00）

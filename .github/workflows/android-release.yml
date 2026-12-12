@@ -7,6 +7,11 @@ name: Android Release
 #   prepare —— 解析公告/版本号 + 还原签名 + 迁移对账（只跑一次），产出 version/prerelease 供下游复用
 #   build   —— matrix 三个 APK（universal / armsolo / x86solo）并行构建，各自 upload-artifact
 #   release —— needs: [prepare, build]，等三个产物全部就绪后 download-artifact 汇总、拼正文、发布
+# 自建镜像 gh.qlyyz.xyz 的签名密钥（BuildConfig.GH_PROXY_SECRET 的注入源）。
+# Secrets 里没有该键时注入空串：应用自动退回直连，不会被镜像的 401 卡住。
+env:
+  GH_PROXY_SECRET: ${{ secrets.GH_PROXY_SECRET }}
+
 on:
   workflow_dispatch:
     inputs:

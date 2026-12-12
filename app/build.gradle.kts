@@ -203,6 +203,14 @@ android {
         buildConfigField("String[]", "SIG_MD5_SEGMENTS", "{" + (sigSegs?.first ?: emptyList()).joinToString(",") { "\"$it\"" } + "}")
         buildConfigField("String[]", "SIG_SHA256_SEGMENTS", "{" + (sigSegs?.second ?: emptyList()).joinToString(",") { "\"$it\"" } + "}")
 
+        // 自建镜像 gh.qlyyz.xyz 的签名密钥：不在仓库里落明文，构建期注入。
+        // CI 从 Secrets 传 GH_PROXY_SECRET 环境变量；本地可用 -PghProxySecret=xxx 或同名环境变量。
+        // 两个都没有时注入空串，运行期 [com.aiverse.core.net.GhProxy.enabled] 为 false，
+        // 所有走镜像的请求自动退回直连（本地构建、fork PR 不会被 401 卡住）。
+        val ghProxySecret = (System.getenv("GH_PROXY_SECRET")
+            ?: project.findProperty("ghProxySecret") as String?).orEmpty()
+        buildConfigField("String", "GH_PROXY_SECRET", "\"$ghProxySecret\"")
+
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
             useSupportLibrary = true

@@ -480,8 +480,8 @@
     <string name="plugins_store_developer_label">Developer</string>
     <string name="plugins_store_version_label">Version</string>
     <string name="plugins_store_mirror_label">Download mirror</string>
-    <string name="plugins_store_mirror_placeholder">https://your-mirror.example/</string>
-    <string name="plugins_store_mirror_hint">Leave blank to connect directly; CDN by default, falls back to a backup mirror then direct</string>
+    <string name="plugins_store_mirror_placeholder">https://gh.qlyyz.xyz/</string>
+    <string name="plugins_store_mirror_hint">A public mirror is used by default; leave blank to keep it, or enter your own prefix to override</string>
     <string name="plugins_store_mirror_invalid">Enter a URL starting with http:// or https://</string>
     <string name="plugins_permissions_section">Permissions</string>
     <string name="plugins_shizuku_section">Shizuku</string>

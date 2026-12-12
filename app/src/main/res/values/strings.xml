@@ -480,8 +480,8 @@
     <string name="plugins_store_developer_label">开发者</string>
     <string name="plugins_store_version_label">版本</string>
     <string name="plugins_store_mirror_label">镜像加速地址</string>
-    <string name="plugins_store_mirror_placeholder">https://your-mirror.example/</string>
-    <string name="plugins_store_mirror_hint">留空则直连 GitHub；填了 API、RAW 与插件包都走该镜像</string>
+    <string name="plugins_store_mirror_placeholder">https://gh.qlyyz.xyz/</string>
+    <string name="plugins_store_mirror_hint">默认走公共镜像，留空即用默认；填了自己的前缀则覆盖，API、RAW 与插件包都走它</string>
     <string name="plugins_store_mirror_invalid">请填写 http:// 或 https:// 开头的地址</string>
     <string name="plugins_permissions_section">权限</string>
     <string name="plugins_shizuku_section">Shizuku</string>

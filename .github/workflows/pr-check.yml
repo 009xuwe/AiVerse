@@ -6,6 +6,11 @@ name: PR 检查
 #
 # 结构：build（编译 + 签名 + 上传，一个 job 内完成）/ unit-test（单元测试）两个 job 并行独立跑；
 # gate 汇总两者结果，都成功（或被跳过）才放行。构建完成先签名、签完再上传，不产生未签名中间包。
+# 自建镜像 gh.qlyyz.xyz 的签名密钥（BuildConfig.GH_PROXY_SECRET 的注入源）。
+# Secrets 里没有该键时注入空串：应用自动退回直连，不会被镜像的 401 卡住。
+env:
+  GH_PROXY_SECRET: ${{ secrets.GH_PROXY_SECRET }}
+
 on:
   # 跟随 PR 自动跑：新建、推新提交、重开都会触发。
   # 只对会进编译/脚本校验的路径生效：纯文档（docs-site、docs、README、*.md 公告）

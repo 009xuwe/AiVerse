@@ -19,15 +19,16 @@ private val Context.pluginStoreSettingsDataStore by preferencesDataStore(
 
 /**
  * 插件商店的通用设置。
- * 镜像加速地址是 URL 前缀，只作用于 GitHub 托管的索引与插件包，留空时直连。
+ * 镜像加速地址是 URL 前缀，只作用于 GitHub 托管的索引与插件包；
+ * 默认走 [DEFAULT_DOWNLOAD_MIRROR]，留空同样回落默认。
  */
 @Singleton
 class PluginStoreSettingsRepository @Inject constructor(
     @param:ApplicationContext private val context: Context
 ) {
-    /** 默认不内置镜像：没填就是空串，直连 GitHub；填了才用用户自己的镜像。 */
+    /** 默认走内置公共镜像；留空或没填过都回落默认，填了才用用户自己的镜像。 */
     val downloadMirror: Flow<String> = context.pluginStoreSettingsDataStore.data.map {
-        it[KEY] ?: DEFAULT_DOWNLOAD_MIRROR
+        it[KEY]?.trim()?.takeIf { value -> value.isNotEmpty() } ?: DEFAULT_DOWNLOAD_MIRROR
     }
 
     /** 只接受 http(s) 前缀；空白表示关闭加速，非法输入直接忽略。 */
@@ -44,8 +45,8 @@ class PluginStoreSettingsRepository @Inject constructor(
     }
 
     companion object {
-        /** 不预置任何镜像：用户没填就是空串，直接连 GitHub。 */
-        const val DEFAULT_DOWNLOAD_MIRROR = ""
+        /** 内置公共镜像：没填过或留空都走它，用户填了自己的前缀则覆盖。 */
+        const val DEFAULT_DOWNLOAD_MIRROR = "https://gh.qlyyz.xyz/"
 
         private val KEY = stringPreferencesKey("download_mirror")
         private val SCHEME = Regex("https?://")

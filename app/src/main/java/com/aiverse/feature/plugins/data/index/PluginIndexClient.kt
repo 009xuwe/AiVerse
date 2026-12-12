@@ -165,6 +165,8 @@ class PluginIndexClient @Inject constructor(
         // 与上游 AiCode 一致：单次 API 调用最多 60 秒（慢镜像下一次 release 列表能拉到 50 秒以上）。
         .callTimeout(60, java.util.concurrent.TimeUnit.SECONDS)
         .cache(null)
+        // 镜像加速（含用户手填的 gh.qlyyz.xyz）需要逐跳补签名头。
+        .addNetworkInterceptor(com.aiverse.core.net.GhProxy.networkInterceptor)
         .build()
 
     // 插件包下载单独一份：不设 callTimeout（可到 6MB 以上，慢网下持续有数据就不打断），
@@ -327,12 +329,21 @@ class PluginIndexClient @Inject constructor(
         listOf(url) + mirrorCandidates(url).filter { it != url }
 
     private suspend fun mirrorCandidates(url: String): List<String> {
-        // 只认用户在「插件商店设置」里填的镜像：填了就先走它、失败再直连；没填就直连。
+        // 默认走内置公共镜像，填了先走用户的镜像、失败再直连；
         // 不再内置第二备用镜像——多一次转发就多 1–2 秒，还会盖掉用户自己的选择。
+        // 镜像只代理 GitHub 托管的地址：自建来源（任意域名）原样直连，避免无意义的一次 403。
+        if (!isGitHubHosted(url)) return listOf(url)
         val mirror = storeSettingsRepository.downloadMirror.first()
         val prefix = PluginStoreSettingsRepository.mirrorPrefix(mirror) ?: return listOf(url)
+        // 自建镜像对 raw/api/Release 校验签名：没注入密钥（本地构建、fork PR）时直接跳过一次注定 401 的请求。
+        if (prefix.contains(com.aiverse.core.net.GhProxy.HOST) && !com.aiverse.core.net.GhProxy.enabled) {
+            return listOf(url)
+        }
         return listOf("$prefix/$url", url)
     }
+
+    /** 索引 / RAW / API / Release 资产 / 头像这些 GitHub 域；自定义来源不在其列。 */
+    private fun isGitHubHosted(url: String): Boolean = GITHUB_HOSTS.any { url.contains("://$it/") }
 
     /**
      * 解析插件对应的插件包，按三层依次尝试，前一层命中就不再往下走：
@@ -1010,7 +1021,8 @@ class PluginIndexClient @Inject constructor(
     }
 
     private suspend fun downloadLogo(url: String, file: File) {
-        val bytes = getBytes(accelerated(url), MAX_LOGO_BYTES, noCache = true)
+        // 图标同样镜像优先，镜像失败直接回源，避免一张图被镜像的偶发 5xx 卡死。
+        val bytes = getBytes(mirrorCandidates(url), MAX_LOGO_BYTES, noCache = true)
         val options = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
         runCatching { android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) }
         if (options.outWidth <= 0 || options.outHeight <= 0) throw IOException("插件图标格式无效")
@@ -1023,9 +1035,6 @@ class PluginIndexClient @Inject constructor(
             temp.delete()
         }
     }
-
-    /** 单个地址的镜像加速形态：取候选列表的第一个，其余回退由 [mirrorCandidates] 负责。 */
-    private suspend fun accelerated(url: String): String = mirrorCandidates(url).first()
 
     private fun cacheFile(source: PluginIndexSource): File = File(File(cacheRoot, source.id), "index.json")
 
@@ -1351,6 +1360,17 @@ class PluginIndexClient @Inject constructor(
         const val LOGO_CACHE_TTL_MS = 7L * 24 * 60 * 60 * 1000
         /** 单张商店图标上限，与包内图标同一量级即可。 */
         const val MAX_LOGO_BYTES = 1L * 1024 * 1024
+
+        /** 走镜像加速的 GitHub 域：索引/热榜(RAW)、插件包与 Release 资产、头像、API。 */
+        val GITHUB_HOSTS = listOf(
+            "github.com",
+            "api.github.com",
+            "raw.githubusercontent.com",
+            "objects.githubusercontent.com",
+            "release-assets.githubusercontent.com",
+            "codeload.github.com",
+            "avatars.githubusercontent.com"
+        )
 
         /** Release 回退时一次拉取的 release 数量上限；100 是 GitHub 单页最大允许值。 */
         const val MAX_RELEASES = 100
