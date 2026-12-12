@@ -72,6 +72,8 @@ import com.aiverse.core.theme.Spacing
 import com.aiverse.core.util.LineDiff
 import com.aiverse.feature.editor.data.EditorSettings
 import com.aiverse.feature.editor.domain.TextMateSetup
+import com.aiverse.feature.editor.domain.lsp.LspCompletionLanguage
+import com.aiverse.feature.editor.domain.lsp.LspSessionRef
 import com.aiverse.feature.editor.presentation.component.MarkdownPreviewWebView
 import com.aiverse.feature.plugins.domain.PluginUiSlots
 import com.aiverse.feature.plugins.domain.newmodel.PluginUiEntry
@@ -412,7 +414,9 @@ fun CodeEditorScreen(
                             canUndo = undo
                             canRedo = redo
                             dirty = changed
-                        }
+                        },
+                        onEditorTextChanged = viewModel::onEditorTextChanged,
+                        lspSessionRef = viewModel.lspSessionRef
                     )
                 }
                 if (!previewMode && selectionText.isNotEmpty() && editorSelectionEntries.isNotEmpty()) {
@@ -604,7 +608,9 @@ private fun EditorSurface(
     onBackgroundResolved: (Color) -> Unit,
     onCursorChanged: (line: Int, column: Int) -> Unit,
     onSelectionChanged: (text: String, lineStart: Int, lineEnd: Int) -> Unit,
-    onContentChanged: (canUndo: Boolean, canRedo: Boolean, dirty: Boolean) -> Unit
+    onContentChanged: (canUndo: Boolean, canRedo: Boolean, dirty: Boolean) -> Unit,
+    onEditorTextChanged: (String) -> Unit,
+    lspSessionRef: LspSessionRef?
 ) {
     // 与实际渲染出的 Compose 主题保持一致，而非跟随系统设置——应用内可单独切换主题。
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
@@ -654,10 +660,17 @@ private fun EditorSurface(
                 applyThemedBackground(this, themeSurface)
                 applyLineNumberBackground(this, dark)
                 state.scopeName?.let { scope ->
+                    val lspRef = lspSessionRef
+                    val baseLanguage = TextMateLanguage.create(scope, false).apply {
+                        // 插件补全词表随文档一起下发，挂在语言实例上即可参与补全。
+                        setCompleterKeywords(state.completionWords.toTypedArray())
+                    }
+                    // 有本地语言服务的文件包一层：词表补全保留，语义候选追加在后面。
                     setEditorLanguage(
-                        TextMateLanguage.create(scope, false).apply {
-                            // 插件补全词表随文档一起下发，挂在语言实例上即可参与补全。
-                            setCompleterKeywords(state.completionWords.toTypedArray())
+                        if (lspRef != null && state.lspAvailable) {
+                            LspCompletionLanguage(baseLanguage) { lspRef.current }
+                        } else {
+                            baseLanguage
                         }
                     )
                 }
@@ -667,6 +680,8 @@ private fun EditorSurface(
                 subscribeAlways(ContentChangeEvent::class.java) {
                     // UndoManager 先改文本、后移动栈指针，事件回调里同帧读 canUndo/canRedo 拿到的
                     // 是移动前的旧值（撤销后重做键不亮、撤销到底后撤销键仍亮），延后一帧才准。
+                    // 只有会话就绪才取全文：否则每次输入都白复制一遍文档。
+                    lspSessionRef?.current?.let { onEditorTextChanged(editorView.text.toString()) }
                     editorView.post {
                         val baseline = baselineText.value
                         val text = editorView.text

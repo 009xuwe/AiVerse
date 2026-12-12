@@ -4,17 +4,23 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.aiverse.core.util.FileLogger
+import com.aiverse.feature.agent.domain.container.LinuxContainerEngine
+import com.aiverse.feature.agent.domain.tool.FileVersionRegistry
 import com.aiverse.feature.editor.data.EditorSettings
 import com.aiverse.feature.editor.data.EditorSettingsRepository
 import com.aiverse.feature.editor.domain.PluginCompletionCatalog
 import com.aiverse.feature.editor.domain.PluginLanguageCatalog
 import com.aiverse.feature.editor.domain.TextMateSetup
-import com.aiverse.feature.agent.domain.tool.FileVersionRegistry
+import com.aiverse.feature.editor.domain.lsp.LspSession
+import com.aiverse.feature.editor.domain.lsp.LspSessionRef
+import com.aiverse.feature.plugins.domain.LspPluginCatalog
 import com.aiverse.feature.workspace.domain.FileAccessProvider
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.github.rosemoe.sora.langs.textmate.TextMateLanguage
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -23,6 +29,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
 
 /** 编辑器页状态。 */
@@ -32,7 +39,9 @@ sealed interface EditorUiState {
         val content: String,
         val scopeName: String?,
         /** 内置词表 + 插件补全词表合并后的候选；为空表示该文件没有补全。 */
-        val completionWords: List<String> = emptyList()
+        val completionWords: List<String> = emptyList(),
+        /** 这个文件有插件声明的本地语言服务：语言层需要包一层，等会话就绪后叠加语义补全。 */
+        val lspAvailable: Boolean = false
     ) : EditorUiState
     data class TooLarge(val sizeBytes: Long) : EditorUiState
     data object Binary : EditorUiState
@@ -60,8 +69,17 @@ class CodeEditorViewModel @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val fileAccess: FileAccessProvider,
     private val editorSettings: EditorSettingsRepository,
-    private val versions: FileVersionRegistry
+    private val versions: FileVersionRegistry,
+    private val containerEngine: LinuxContainerEngine
 ) : ViewModel() {
+
+    /** 当前文档的语言服务会话句柄：语言对象随时读它，会话异步到达也能生效。 */
+    val lspSessionRef = LspSessionRef()
+
+    private var lspChangeJob: Job? = null
+
+    /** 加载代次：异步起的会话回来时据此判断文件是否已经换了。 */
+    private val lspGeneration = AtomicInteger(0)
 
     private val _uiState = MutableStateFlow<EditorUiState>(EditorUiState.Loading)
     val uiState: StateFlow<EditorUiState> = _uiState.asStateFlow()
@@ -82,6 +100,26 @@ class CodeEditorViewModel @Inject constructor(
     private var loadedFingerprint: String? = null
 
     /** 重复调用同一路径不会重复读盘，供 Compose 重组时安全调用。 */
+    /**
+     * 编辑器内容变化后同步给语言服务：合并 500ms 内的连续输入，避免每敲一个字发一次。
+     * 没有会话时什么都不做。
+     */
+    fun onEditorTextChanged(text: String) {
+        if (lspSessionRef.current == null) return
+        lspChangeJob?.cancel()
+        lspChangeJob = viewModelScope.launch(Dispatchers.IO) {
+            delay(LSP_SYNC_DEBOUNCE_MS)
+            lspSessionRef.current?.didChange(text)
+        }
+    }
+
+    override fun onCleared() {
+        lspGeneration.incrementAndGet()
+        lspChangeJob?.cancel()
+        lspSessionRef.detach()
+        super.onCleared()
+    }
+
     fun load(path: String) {
         if (loadedPath == path) return
         loadedPath = path
@@ -103,6 +141,12 @@ class CodeEditorViewModel @Inject constructor(
                 }
                 // 语法包解析放在这里，确保 AndroidView factory 在主线程创建编辑器时 registry 已就绪。
                 TextMateSetup.ensureInitialized(context)
+                // 换文件先把上一条会话收掉，避免容器里堆进程。
+                lspSessionRef.detach()
+                lspChangeJob?.cancel()
+                val loadGeneration = lspGeneration.incrementAndGet()
+                val lspServer = LspPluginCatalog.serverFor(path)
+                val loadedText = bytes.toString(Charsets.UTF_8)
                 // 内置语法优先；宿主没内置的语言（如 Vue）由插件声明的语法补位。
                 val scope = TextMateSetup.scopeNameFor(path)
                     ?: PluginLanguageCatalog.scopeFor(path)
@@ -113,16 +157,38 @@ class CodeEditorViewModel @Inject constructor(
                     runCatching { TextMateLanguage.create(scope, false).destroy() }
                 }
                 EditorUiState.Success(
-                    content = bytes.toString(Charsets.UTF_8),
+                    content = loadedText,
                     scopeName = scope,
                     // 没识别出语法就没有补全入口，省掉词表读取。
-                    completionWords = if (scope != null) PluginCompletionCatalog.wordsFor(path) else emptyList()
+                    completionWords = if (scope != null) PluginCompletionCatalog.wordsFor(path) else emptyList(),
+                    lspAvailable = lspServer != null
                 ).also {
                     // 记下磁盘指纹：保存前据此判断「编辑器打开后文件是否被 AI/其他会话改过」。
                     loadedFingerprint = runCatching { fileAccess.fingerprint(path) }.getOrNull()
                     // 同时登记给并发保护：用户保存后，所有 AI 会话手上的版本都算过期。
                     loadedFingerprint?.let { fp ->
                         versions.recordExternal(fileAccess.toDisplayPath(path), fp)
+                    }
+                    if (lspServer != null) {
+                        // 再开一个协程起会话：握手最长要几秒，不能把首屏卡在这里。
+                        // 起不来的话补全只走词表，文件照常打开。
+                        viewModelScope.launch(Dispatchers.IO) {
+                            val session = runCatching {
+                                LspSession.open(
+                                    engine = containerEngine,
+                                    server = lspServer,
+                                    filePath = path,
+                                    text = loadedText
+                                )
+                            }.getOrNull()
+                            if (session == null) return@launch
+                            // 期间用户又换了文件：这条会话已经过时，直接收掉。
+                            if (loadGeneration != lspGeneration.get()) {
+                                session.close()
+                            } else {
+                                lspSessionRef.attach(session)
+                            }
+                        }
                     }
                 }
             }.getOrElse { e ->
@@ -210,6 +276,9 @@ class CodeEditorViewModel @Inject constructor(
 
         /** 全量读入内存，超过该体积拒绝打开以避免 OOM 与长时间卡顿。 */
         const val MAX_EDITABLE_BYTES = 2L * 1024 * 1024
+
+        /** 连续输入的合并窗口：语言服务每 500ms 最多收一次全量文档。 */
+        const val LSP_SYNC_DEBOUNCE_MS = 500L
 
         /** 二进制嗅探的采样字节数：与 git 一致，仅看开头一段。 */
         const val BINARY_SNIFF_BYTES = 8000

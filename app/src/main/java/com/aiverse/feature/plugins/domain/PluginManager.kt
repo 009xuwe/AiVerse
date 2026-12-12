@@ -631,6 +631,7 @@ class PluginManager internal constructor(
         // 启用插件的语法交给编辑器侧缓存：TextMate 初始化时按它注册，插件模块不反向依赖编辑器实现。
         PluginLanguageCatalog.update(sorted)
         PluginCompletionCatalog.update(sorted)
+        LspPluginCatalog.update(sorted)
         revisionCounter.incrementAndGet()
     }
 
