@@ -6,6 +6,8 @@ import androidx.lifecycle.viewModelScope
 import com.aiverse.core.util.FileLogger
 import com.aiverse.feature.editor.data.EditorSettings
 import com.aiverse.feature.editor.data.EditorSettingsRepository
+import com.aiverse.feature.editor.domain.PluginCompletionCatalog
+import com.aiverse.feature.editor.domain.PluginLanguageCatalog
 import com.aiverse.feature.editor.domain.TextMateSetup
 import com.aiverse.feature.agent.domain.tool.FileVersionRegistry
 import com.aiverse.feature.workspace.domain.FileAccessProvider
@@ -26,7 +28,12 @@ import javax.inject.Inject
 /** 编辑器页状态。 */
 sealed interface EditorUiState {
     data object Loading : EditorUiState
-    data class Success(val content: String, val scopeName: String?) : EditorUiState
+    data class Success(
+        val content: String,
+        val scopeName: String?,
+        /** 内置词表 + 插件补全词表合并后的候选；为空表示该文件没有补全。 */
+        val completionWords: List<String> = emptyList()
+    ) : EditorUiState
     data class TooLarge(val sizeBytes: Long) : EditorUiState
     data object Binary : EditorUiState
     data class Error(val detail: String?) : EditorUiState
@@ -96,7 +103,9 @@ class CodeEditorViewModel @Inject constructor(
                 }
                 // 语法包解析放在这里，确保 AndroidView factory 在主线程创建编辑器时 registry 已就绪。
                 TextMateSetup.ensureInitialized(context)
+                // 内置语法优先；宿主没内置的语言（如 Vue）由插件声明的语法补位。
                 val scope = TextMateSetup.scopeNameFor(path)
+                    ?: PluginLanguageCatalog.scopeFor(path)
                 if (scope != null) {
                     // 预热 grammar：某种语法首次构造要编译大量正则，不在这里做就会压到主线程并拖后首次上色。
                     // 不将对象传给 UI：Language 绑编辑器生命周期，editor.release() 会连带销毁它，
@@ -105,7 +114,9 @@ class CodeEditorViewModel @Inject constructor(
                 }
                 EditorUiState.Success(
                     content = bytes.toString(Charsets.UTF_8),
-                    scopeName = scope
+                    scopeName = scope,
+                    // 没识别出语法就没有补全入口，省掉词表读取。
+                    completionWords = if (scope != null) PluginCompletionCatalog.wordsFor(path) else emptyList()
                 ).also {
                     // 记下磁盘指纹：保存前据此判断「编辑器打开后文件是否被 AI/其他会话改过」。
                     loadedFingerprint = runCatching { fileAccess.fingerprint(path) }.getOrNull()

@@ -25,18 +25,24 @@ object TextMateSetup {
 
     /** 幂等：编辑器页每次打开都会调用，只有首次真正加载。 */
     fun ensureInitialized(context: Context) {
-        if (initialized) return
-        synchronized(this) {
-            if (initialized) return
-            // TextMate 分析是从第一行顺序跑到最后一行的（每行状态依赖上一行），大文件全量跑完要数秒。
-            // 打开该开关后每分析 1000 行就把已得到的着色推给编辑器，首屏不必等全文分析结束。
-            AsyncIncrementalAnalyzeManager.setUpdateStylesDuringAnalysis(true)
-            FileProviderRegistry.getInstance()
-                .addFileProvider(AssetsFileResolver(context.applicationContext.assets))
-            loadThemes()
-            GrammarRegistry.getInstance().loadGrammars(ASSET_LANGUAGES)
-            initialized = true
+        if (!initialized) {
+            synchronized(this) {
+                if (!initialized) initialize(context)
+            }
         }
+        // 插件语法随插件启停变化，不能只在首次初始化时注册：每次进编辑器都补一遍未注册的。
+        PluginLanguageCatalog.loadPending(GrammarRegistry.getInstance())
+    }
+
+    private fun initialize(context: Context) {
+        // TextMate 分析是从第一行顺序跑到最后一行的（每行状态依赖上一行），大文件全量跑完要数秒。
+        // 打开该开关后每分析 1000 行就把已得到的着色推给编辑器，首屏不必等全文分析结束。
+        AsyncIncrementalAnalyzeManager.setUpdateStylesDuringAnalysis(true)
+        FileProviderRegistry.getInstance()
+            .addFileProvider(AssetsFileResolver(context.applicationContext.assets))
+        loadThemes()
+        GrammarRegistry.getInstance().loadGrammars(ASSET_LANGUAGES)
+        initialized = true
     }
 
     private fun loadThemes() {

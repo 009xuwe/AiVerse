@@ -46,6 +46,18 @@ internal fun chatSlotEntries(plugins: List<InstalledPlugin>, slot: String): List
         .sortedWith(compareBy({ it.pluginId }, { it.localId }))
         .toList()
 
+/**
+ * `uiEntries[].when` 的文件过滤：只对声明了 when 的入口生效，按当前文件扩展名 / 文件名判断。
+ * 未声明 when 的入口一律显示，保持老插件行为不变。
+ */
+internal fun PluginUiEntry.matchesFile(path: String): Boolean {
+    val filter = whenFilter ?: return true
+    val fileName = path.substringAfterLast('/')
+    if (fileName in filter.filenames) return true
+    val extension = fileName.substringAfterLast('.', "").lowercase()
+    return extension.isNotEmpty() && extension in filter.extensions
+}
+
 /** 顶栏「···」菜单里的插件入口；由调用方放在 DropdownMenu 内。 */
 @Composable
 internal fun PluginChatHeaderMenuItems(

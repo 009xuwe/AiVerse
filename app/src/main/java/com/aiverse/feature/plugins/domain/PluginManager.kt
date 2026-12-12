@@ -12,6 +12,8 @@ import com.aiverse.feature.plugins.data.PluginPackageReader
 import com.aiverse.feature.plugins.data.PluginRecord
 import com.aiverse.feature.plugins.data.PluginRegistryStore
 import com.aiverse.feature.plugins.domain.newmodel.ContentLoadResult
+import com.aiverse.feature.editor.domain.PluginCompletionCatalog
+import com.aiverse.feature.editor.domain.PluginLanguageCatalog
 import com.aiverse.feature.plugins.domain.newmodel.PluginContent
 import com.aiverse.feature.plugins.domain.newmodel.PluginContentLoader
 import com.aiverse.feature.plugins.runtime.PluginDependencyPreparer
@@ -624,7 +626,11 @@ class PluginManager internal constructor(
         }
 
     private fun publish(next: List<InstalledPlugin>) {
-        _plugins.value = next.sortedBy { it.id }
+        val sorted = next.sortedBy { it.id }
+        _plugins.value = sorted
+        // 启用插件的语法交给编辑器侧缓存：TextMate 初始化时按它注册，插件模块不反向依赖编辑器实现。
+        PluginLanguageCatalog.update(sorted)
+        PluginCompletionCatalog.update(sorted)
         revisionCounter.incrementAndGet()
     }
 
