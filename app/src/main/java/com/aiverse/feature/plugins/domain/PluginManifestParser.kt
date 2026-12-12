@@ -71,6 +71,10 @@ object PluginManifestParser {
     private val OVERLAY_KEYS = setOf("purpose", "surfaces")
     private val LANGUAGE_KEYS = setOf("id", "name", "scopeName", "grammar", "extensions", "filenames")
     private val COMPLETION_KEYS = setOf("id", "file", "extensions", "filenames")
+    private val LANGUAGE_SERVER_KEYS = setOf(
+        "id", "name", "languageId", "extensions", "filenames", "command",
+        "initializationOptions", "settings", "install"
+    )
     private val OVERLAY_SURFACE_KEYS = setOf("id", "page", "width", "height", "draggable", "snap")
     private val STYLE_TOKEN_KEYS = setOf(
         "chatInputRadius", "cardRadius", "buttonRadius", "fieldRadius", "bubbleRadius", "imageRadius",
@@ -92,6 +96,20 @@ object PluginManifestParser {
     /** 单个插件最多声明的语法数；超出的清单直接拒绝，避免一次注册几十份语法拖慢编辑器初始化。 */
     private const val MAX_LANGUAGES = 16
     private const val MAX_COMPLETIONS = 16
+    private const val MAX_LANGUAGE_SERVERS = 16
+    private const val MAX_LANGUAGE_SERVER_COMMAND_PARTS = 16
+    private const val MAX_LANGUAGE_SERVER_COMMAND_CHARS = 200
+    private const val MAX_LANGUAGE_SERVER_JSON_BYTES = 32 * 1024
+    private val LANGUAGE_SERVER_LANGUAGE_ID = Regex("^[A-Za-z0-9][A-Za-z0-9_.+-]{0,63}$")
+    private val LANGUAGE_SERVER_COMMAND = Regex("^[A-Za-z0-9][A-Za-z0-9_.+-]{0,63}$")
+
+    /** 允许作为安装命令首项的包管理器；不含 shell、解释器与下载器。 */
+    private val LANGUAGE_SERVER_INSTALLERS = setOf(
+        "npm", "pnpm", "yarn", "bun",
+        "pip", "pip3", "pipx", "uv",
+        "go", "cargo", "rustup", "gem", "composer", "dotnet", "opam",
+        "apk", "apt", "apt-get", "dnf", "yum", "pacman", "zypper"
+    )
     private const val MAX_EXTENSIONS = 16
     private val SCOPE_NAME = Regex("^[A-Za-z0-9][A-Za-z0-9_.+-]{0,127}$")
     private val FILE_EXTENSION = Regex("^[a-z0-9]{1,16}$")
@@ -223,6 +241,7 @@ object PluginManifestParser {
                     modelAccess = contributes.modelAccess,
                     languages = contributes.languages,
                     completions = contributes.completions,
+                    languageServers = contributes.languageServers,
                     configPage = contributes.configPage ?: readConfigPage(obj["configPage"], "configPage"),
                     styleTokens = contributes.styleTokens
                         ?: readStyleTokens(obj["styleTokens"], "styleTokens"),
@@ -469,6 +488,7 @@ object PluginManifestParser {
             val styleTokens: PluginStyleTokensRef?,
             val languages: List<PluginLanguageRef>,
             val completions: List<PluginCompletionRef>,
+            val languageServers: List<PluginLanguageServerRef>
         )
 
         private fun readContributes(obj: JsonObject): Contributes? {
@@ -491,7 +511,8 @@ object PluginManifestParser {
                 configPage = null,
                 styleTokens = null,
                 languages = emptyList(),
-                completions = emptyList()
+                completions = emptyList(),
+                languageServers = emptyList()
             )
             val contributes = raw as? JsonObject ?: return null.also { invalid("contributes") }
             var ok = true
@@ -500,7 +521,7 @@ object PluginManifestParser {
                     it != "tools" && it != "hooks" && it != "mcp" &&
                     it != "sessionSources" && it != "shizuku" && it != "ssh" && it != "overlay" && it != "backup" &&
                     it != "modelAccess" && it != "configPage" && it != "styleTokens" && it != "languages" &&
-                    it != "completions"
+                    it != "completions" && it != "languageServers"
             }.forEach {
                 err(PluginErrorCode.UNSUPPORTED_CONTRIBUTION, it)
                 ok = false
@@ -560,6 +581,9 @@ object PluginManifestParser {
                 ?: run { ok = false; emptyList() }
             val completions = readCompletions(contributes["completions"], "contributes.completions")
                 ?: run { ok = false; emptyList() }
+            val languageServers =
+                readLanguageServers(contributes["languageServers"], "contributes.languageServers")
+                    ?: run { ok = false; emptyList() }
             val configPage = readConfigPage(contributes["configPage"], "contributes.configPage")
             val styleTokens = readStyleTokens(contributes["styleTokens"], "contributes.styleTokens")
                 ?: run {
@@ -569,14 +593,16 @@ object PluginManifestParser {
             if (ok && skills.isEmpty() && agents.isEmpty() && workspaceTools.isEmpty() && uiEntries.isEmpty() &&
                 tools.isEmpty() && hooks.isEmpty() && mcp.isEmpty() && sessionSources.isEmpty() &&
                 shizuku == null && ssh == null && overlay == null && backup == null && modelAccess == null &&
-                configPage == null && styleTokens == null && languages.isEmpty() && completions.isEmpty()
+                configPage == null && styleTokens == null && languages.isEmpty() && completions.isEmpty() &&
+                languageServers.isEmpty()
             ) {
                 invalid("contributes")
                 ok = false
             }
             return if (ok) Contributes(
                 skills, agents, workspaceTools, uiEntries, tools, hooks, mcp, sessionSources,
-                shizuku, ssh, overlay, backup, modelAccess, configPage, styleTokens, languages, completions
+                shizuku, ssh, overlay, backup, modelAccess, configPage, styleTokens, languages, completions,
+                languageServers
             ) else null
         }
 
@@ -717,6 +743,148 @@ object PluginManifestParser {
                 }
             }
             return if (ok) result else null
+        }
+
+        /**
+         * `contributes.languageServers`：纯声明式本地 LSP server，不需要 runtime。
+         * 命令只接受容器 PATH 中的简单可执行名与不含路径的 argv，避免借清单启动包内文件。
+         */
+        private fun readLanguageServers(raw: JsonElement?, path: String): List<PluginLanguageServerRef>? {
+            if (raw == null) return emptyList()
+            val array = raw as? JsonArray ?: return null.also { invalid(path) }
+            if (array.size > MAX_LANGUAGE_SERVERS) return null.also { invalid(path) }
+            val result = mutableListOf<PluginLanguageServerRef>()
+            var ok = true
+            array.forEachIndexed { index, element ->
+                val itemPath = "$path[$index]"
+                val item = element as? JsonObject
+                if (item == null) {
+                    invalid(itemPath)
+                    ok = false
+                    return@forEachIndexed
+                }
+                item.keys.filter { it !in LANGUAGE_SERVER_KEYS }.forEach {
+                    err(PluginErrorCode.UNSUPPORTED_FIELD, "$itemPath.$it")
+                    ok = false
+                }
+                var valid = true
+                val id = item["id"]?.stringOrNull()?.takeIf { LOCAL_ID.matches(it) }
+                val nameRaw = item["name"]
+                val name = if (nameRaw != null) parseLocalized(nameRaw, "$itemPath.name", MAX_NAME) else null
+                val languageId = item["languageId"]?.stringOrNull()
+                    ?.takeIf { LANGUAGE_SERVER_LANGUAGE_ID.matches(it) }
+                val extensions = readExtensions(item["extensions"], "$itemPath.extensions")
+                val filenames = readFilenames(item["filenames"], "$itemPath.filenames")
+                val command = readLanguageServerCommand(item["command"], "$itemPath.command")
+                val initializationOptions = item["initializationOptions"]?.let {
+                    readLanguageServerJsonObject(it, "$itemPath.initializationOptions")
+                        ?: run { valid = false; null }
+                }
+                val settingsRaw = item["settings"]
+                val settings = if (settingsRaw != null) {
+                    readLanguageServerJsonObject(settingsRaw, "$itemPath.settings") ?: run { valid = false; null }
+                } else {
+                    JsonObject(emptyMap())
+                }
+                val installRaw = item["install"]
+                val install = if (installRaw != null) {
+                    readLanguageServerInstallCommand(installRaw, "$itemPath.install") ?: run { valid = false; null }
+                } else {
+                    null
+                }
+                if (id == null) { invalid("$itemPath.id"); valid = false }
+                if (name == null) { invalid("$itemPath.name"); valid = false }
+                if (languageId == null) { invalid("$itemPath.languageId"); valid = false }
+                if (extensions == null) valid = false
+                if (filenames == null) valid = false
+                if (extensions != null && filenames != null && extensions.isEmpty() && filenames.isEmpty()) {
+                    invalid(itemPath)
+                    valid = false
+                }
+                if (command == null) valid = false
+                if (valid && id != null && name != null && languageId != null &&
+                    extensions != null && filenames != null && command != null && settings != null
+                ) {
+                    if (result.any { it.id == id }) {
+                        err(PluginErrorCode.DUPLICATE_ID, "$path.$id")
+                        ok = false
+                    } else {
+                        result += PluginLanguageServerRef(
+                            id = id,
+                            name = name,
+                            languageId = languageId,
+                            extensions = extensions,
+                            filenames = filenames,
+                            command = command,
+                            initializationOptions = initializationOptions,
+                            settings = settings,
+                            install = install
+                        )
+                    }
+                } else {
+                    ok = false
+                }
+            }
+            return if (ok) result else null
+        }
+
+        /**
+         * 首个命令项必须是 PATH 中的简单命令名；其余 argv 不含控制符、路径分隔符或 `..`，
+         * 因此插件不能借命令参数引用包内或宿主文件。
+         */
+        private fun readLanguageServerCommand(raw: JsonElement?, path: String): List<String>? {
+            if (raw == null) {
+                err(PluginErrorCode.FIELD_MISSING, path)
+                return null
+            }
+            val array = raw as? JsonArray ?: return null.also { invalid(path) }
+            if (array.isEmpty() || array.size > MAX_LANGUAGE_SERVER_COMMAND_PARTS) {
+                return null.also { invalid(path) }
+            }
+            val parts = mutableListOf<String>()
+            array.forEachIndexed { index, element ->
+                val part = element.stringOrNull() ?: return null.also { invalid("$path[$index]") }
+                if (index == 0) {
+                    if (!LANGUAGE_SERVER_COMMAND.matches(part)) return null.also { invalid("$path[$index]") }
+                } else {
+                    val hasPath = part.isEmpty() || part.length > MAX_LANGUAGE_SERVER_COMMAND_CHARS ||
+                        part.any { it == '/' || it == '\\' || it.isISOControl() } || part.contains("..")
+                    if (hasPath) return null.also { invalid("$path[$index]") }
+                }
+                parts += part
+            }
+            return parts
+        }
+
+        /** 可选安装命令：首项必须是受限的包管理器，参数按 argv 保存、由宿主逐项引用后执行。 */
+        private fun readLanguageServerInstallCommand(raw: JsonElement?, path: String): List<String>? {
+            val array = raw as? JsonArray ?: return null.also { invalid(path) }
+            if (array.isEmpty() || array.size > MAX_LANGUAGE_SERVER_COMMAND_PARTS) {
+                return null.also { invalid(path) }
+            }
+            val parts = mutableListOf<String>()
+            array.forEachIndexed { index, element ->
+                val part = element.stringOrNull() ?: return null.also { invalid("$path[$index]") }
+                if (index == 0) {
+                    if (part !in LANGUAGE_SERVER_INSTALLERS) return null.also { invalid("$path[$index]") }
+                } else {
+                    val invalidArg = part.isEmpty() ||
+                        part.length > MAX_LANGUAGE_SERVER_COMMAND_CHARS ||
+                        part.any { it.isISOControl() } ||
+                        part.contains("..")
+                    if (invalidArg) return null.also { invalid("$path[$index]") }
+                }
+                parts += part
+            }
+            return parts
+        }
+
+        /** 初始化参数与 settings 只接受 JSON 对象，并限制序列化后的 UTF-8 字节数。 */
+        private fun readLanguageServerJsonObject(raw: JsonElement, path: String): JsonObject? {
+            val obj = raw as? JsonObject ?: return null.also { invalid(path) }
+            val bytes = obj.toString().toByteArray(Charsets.UTF_8).size
+            if (bytes > MAX_LANGUAGE_SERVER_JSON_BYTES) return null.also { invalid(path) }
+            return obj
         }
 
         /** `when` 仅允许编辑器选区菜单使用；扩展名 / 文件名至少一个。 */

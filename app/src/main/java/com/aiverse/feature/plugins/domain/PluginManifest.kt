@@ -1,5 +1,6 @@
 package com.aiverse.feature.plugins.domain
 
+import kotlinx.serialization.json.JsonObject
 
 /** `contributes` 里指向包内 Markdown 文件的一条贡献。[file] 相对于包根目录。 */
 data class PluginContributionRef(val id: String, val file: String)
@@ -361,6 +362,7 @@ data class PluginManifest(
     val modelAccess: PluginModelAccessRef? = null,
     val languages: List<PluginLanguageRef> = emptyList(),
     val completions: List<PluginCompletionRef> = emptyList(),
+    val languageServers: List<PluginLanguageServerRef> = emptyList(),
     val configPage: String? = null,
     val styleTokens: PluginStyleTokensRef? = null,
     /** 内置图标名，或包内 `.png` / `.webp` 相对路径；缺省用宿主默认图标。 */
@@ -372,7 +374,7 @@ data class PluginManifest(
             tools.size + hooks.size + mcp.size + sessionSources.size + (if (shizuku != null) 1 else 0) + (if (ssh != null) 1 else 0) +
             (if (overlay != null) 1 + overlay.surfaces.size else 0) + (if (backup != null) 1 else 0) +
             (if (modelAccess != null) 1 else 0) + (if (configPage != null) 1 else 0) +
-            languages.size + completions.size +
+            languages.size + completions.size + languageServers.size +
             (if (styleTokens != null) 1 else 0)
 }
 
@@ -417,6 +419,24 @@ data class PluginCompletionRef(
     val file: String,
     val extensions: List<String>,
     val filenames: List<String> = emptyList()
+)
+
+/**
+ * `contributes.languageServers` 声明的一个本地语言服务（LSP server）。
+ *
+ * 纯声明，安装插件不会自动装 server 或联网；命令只接受容器 PATH 中的简单程序名与不含路径的
+ * 参数，`install` 只接受受支持的包管理器，避免借清单执行任意脚本。
+ */
+data class PluginLanguageServerRef(
+    val id: String,
+    val name: LocalizedText,
+    val languageId: String,
+    val extensions: List<String>,
+    val filenames: List<String> = emptyList(),
+    val command: List<String>,
+    val initializationOptions: JsonObject? = null,
+    val settings: JsonObject = JsonObject(emptyMap()),
+    val install: List<String>? = null
 )
 
 data class PluginLanguageRef(
