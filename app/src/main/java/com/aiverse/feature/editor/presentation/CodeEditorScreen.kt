@@ -98,6 +98,7 @@ import io.github.rosemoe.sora.event.ContentChangeEvent
 import io.github.rosemoe.sora.event.ScrollEvent
 import io.github.rosemoe.sora.event.SelectionChangeEvent
 import io.github.rosemoe.sora.langs.textmate.TextMateColorScheme
+import io.github.rosemoe.sora.event.LongPressEvent
 import io.github.rosemoe.sora.lang.diagnostic.DiagnosticDetail
 import io.github.rosemoe.sora.lang.diagnostic.DiagnosticRegion
 import io.github.rosemoe.sora.langs.textmate.TextMateLanguage
@@ -163,6 +164,7 @@ fun CodeEditorScreen(
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val saving by viewModel.saving.collectAsStateWithLifecycle()
     val lspDiagnostics by viewModel.lspDiagnostics.collectAsStateWithLifecycle()
+    val lspInspect by viewModel.lspInspect.collectAsStateWithLifecycle()
 
     // 编辑器选区（editor.selection.menu）：选中文本与行号范围（1 基）；清空时隐藏插件入口。
     var selectionText by remember { mutableStateOf("") }
@@ -421,7 +423,8 @@ fun CodeEditorScreen(
                         },
                         onEditorTextChanged = viewModel::onEditorTextChanged,
                         lspSessionRef = viewModel.lspSessionRef,
-                        diagnostics = lspDiagnostics
+                        diagnostics = lspDiagnostics,
+                        onLongPress = viewModel::inspectAt
                     )
                 }
                 if (!previewMode && selectionText.isNotEmpty() && editorSelectionEntries.isNotEmpty()) {
@@ -468,6 +471,32 @@ fun CodeEditorScreen(
                 HintText(s.detail ?: stringResource(R.string.editor_load_failed))
             }
         }
+    }
+
+    lspInspect?.let { inspect ->
+        AlertDialog(
+            onDismissRequest = viewModel::dismissInspect,
+            title = { Text("语言服务") },
+            text = {
+                Column {
+                    inspect.hover?.let { text ->
+                        Text(text, style = MaterialTheme.typography.bodySmall)
+                    }
+                    inspect.definitions.forEachIndexed { index, location ->
+                        TextButton(onClick = {
+                            // 跳到定义：行是 0 基，光标列是 1 基。
+                            editorRef.value?.setSelection(location.line, location.character)
+                            viewModel.dismissInspect()
+                        }) {
+                            Text("跳到定义 ${index + 1}：第 ${location.line + 1} 行")
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = viewModel::dismissInspect) { Text("关闭") }
+            }
+        )
     }
 
     if (showUnsavedDialog) {
@@ -616,7 +645,8 @@ private fun EditorSurface(
     onContentChanged: (canUndo: Boolean, canRedo: Boolean, dirty: Boolean) -> Unit,
     onEditorTextChanged: (String) -> Unit,
     lspSessionRef: LspSessionRef?,
-    diagnostics: List<LspDiagnostic>
+    diagnostics: List<LspDiagnostic>,
+    onLongPress: (line: Int, column: Int) -> Unit
 ) {
     // 与实际渲染出的 Compose 主题保持一致，而非跟随系统设置——应用内可单独切换主题。
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
@@ -714,6 +744,12 @@ private fun EditorSurface(
                             editorView.canRedo(),
                             text.length != baseline.length || text.toString() != baseline
                         )
+                    }
+                }
+                subscribeAlways(LongPressEvent::class.java) { event ->
+                    // 长按不拦截默认选词，只额外问一次语言服务：有悬停说明或定义就弹窗。
+                    if (lspSessionRef != null) {
+                        onLongPress(event.position.line, event.position.column + 1)
                     }
                 }
                 subscribeAlways(SelectionChangeEvent::class.java) {

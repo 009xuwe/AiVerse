@@ -23,6 +23,17 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 
+/** 一次长按查询的结果：悬停说明 + 可跳转的定义位置。 */
+data class LspInspect(
+    val line: Int,
+    val column: Int,
+    val hover: String?,
+    val definitions: List<LspLocation>
+)
+
+/** 一个定义位置（0 基行列），点击后把光标挪过去。 */
+data class LspLocation(val line: Int, val character: Int)
+
 /** 一条诊断（错误 / 警告 / 提示），已转成编辑器文本偏移，供波浪线渲染。 */
 data class LspDiagnostic(
     val message: String,
@@ -193,6 +204,64 @@ class LspSession private constructor(
     }
 
     /** 保存通知：server 可以据此重跑检查。 */
+    /** 悬停说明：长按一个符号时展示 server 给的类型、签名或文档，失败返回 null。 */
+    fun hover(line: Int, character: Int): String? {
+        if (!ready || closed) return null
+        val response = request(
+            "textDocument/hover",
+            positionParams(line, character),
+            HOVER_TIMEOUT_MS
+        ) ?: return null
+        val result = response["result"] as? JsonObject ?: return null
+        val contents = result["contents"] ?: return null
+        val text = when (contents) {
+            is JsonObject -> contents["value"]?.jsonPrimitive?.contentOrNull
+            is JsonPrimitive -> contents.contentOrNull
+            is JsonArray -> contents.mapNotNull { element ->
+                when (element) {
+                    is JsonPrimitive -> element.contentOrNull
+                    is JsonObject -> element["value"]?.jsonPrimitive?.contentOrNull
+                    else -> null
+                }
+            }.joinToString("\n")
+            else -> null
+        }
+        return text?.trim()?.take(MAX_HOVER_CHARS)?.takeIf { it.isNotEmpty() }
+    }
+
+    /** 定义位置：只取前几个，够用户跳过去就行。 */
+    fun definition(line: Int, character: Int): List<LspLocation> {
+        if (!ready || closed) return emptyList()
+        val response = request(
+            "textDocument/definition",
+            positionParams(line, character),
+            HOVER_TIMEOUT_MS
+        ) ?: return emptyList()
+        val result = response["result"] ?: return emptyList()
+        val items = when (result) {
+            is JsonArray -> result
+            is JsonObject -> listOf(result)
+            else -> return emptyList()
+        }
+        return items.mapNotNull { element ->
+            val target = element as? JsonObject ?: return@mapNotNull null
+            // LocationLink 把位置放在 targetRange 里，Location 直接用 range。
+            val range = (target["targetSelectionRange"] ?: target["range"]) as? JsonObject ?: return@mapNotNull null
+            val start = range["start"] as? JsonObject ?: return@mapNotNull null
+            val lineNo = start["line"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: return@mapNotNull null
+            val characterNo = start["character"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0
+            LspLocation(lineNo, characterNo)
+        }.take(MAX_DEFINITION_ITEMS)
+    }
+
+    private fun positionParams(line: Int, character: Int): JsonObject = buildJsonObject {
+        putJsonObject("textDocument") { put("uri", uri) }
+        putJsonObject("position") {
+            put("line", line)
+            put("character", character)
+        }
+    }
+
     fun didSave(text: String) {
         if (!ready || closed) return
         runCatching {
@@ -496,6 +565,8 @@ class LspSession private constructor(
                             put("snippetSupport", false)
                         }
                     }
+                    putJsonObject("hover") { putJsonObject("contentFormat") { put("markdown", false); put("plaintext", true) } }
+                    putJsonObject("definition") { put("linkSupport", true) }
                     putJsonObject("synchronization") { put("didSave", true) }
                     putJsonObject("publishDiagnostics") { put("versionSupport", false) }
                 }
@@ -571,6 +642,9 @@ private const val SEVERITY_WARNING = 2
 private const val SEVERITY_INFO = 1
 private const val SEVERITY_HINT = 0
 private const val MAX_DIAGNOSTIC_CHARS = 200
+private const val HOVER_TIMEOUT_MS = 2_000L
+private const val MAX_HOVER_CHARS = 2_000
+private const val MAX_DEFINITION_ITEMS = 5
 private const val HANDSHAKE_TIMEOUT_MS = 8_000L
 private const val MAX_FRAME_BYTES = 8 * 1024 * 1024
 private const val MAX_HEADER_CHARS = 256

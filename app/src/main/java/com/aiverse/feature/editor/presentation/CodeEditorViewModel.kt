@@ -12,6 +12,7 @@ import com.aiverse.feature.editor.domain.PluginCompletionCatalog
 import com.aiverse.feature.editor.domain.PluginLanguageCatalog
 import com.aiverse.feature.editor.domain.TextMateSetup
 import com.aiverse.feature.editor.domain.lsp.LspDiagnostic
+import com.aiverse.feature.editor.domain.lsp.LspInspect
 import com.aiverse.feature.editor.domain.lsp.LspSession
 import com.aiverse.feature.editor.domain.lsp.LspSessionRef
 import com.aiverse.feature.plugins.domain.LspPluginCatalog
@@ -82,6 +83,11 @@ class CodeEditorViewModel @Inject constructor(
     /** 语言服务推送的诊断；编辑器据此画波浪线，换文件或会话关闭即清空。 */
     val lspDiagnostics: StateFlow<List<LspDiagnostic>> = _lspDiagnostics.asStateFlow()
 
+    private val _lspInspect = MutableStateFlow<LspInspect?>(null)
+
+    /** 长按一个符号后的悬停说明与定义位置；关掉弹窗即清空。 */
+    val lspInspect: StateFlow<LspInspect?> = _lspInspect.asStateFlow()
+
     private var lspChangeJob: Job? = null
 
     /** 加载代次：异步起的会话回来时据此判断文件是否已经换了。 */
@@ -106,6 +112,23 @@ class CodeEditorViewModel @Inject constructor(
     private var loadedFingerprint: String? = null
 
     /** 重复调用同一路径不会重复读盘，供 Compose 重组时安全调用。 */
+    /** 长按查询：悬停说明 + 定义位置，两次请求都在后台线程，拿不到就返回空结果。 */
+    fun inspectAt(line: Int, column: Int) {
+        val session = lspSessionRef.current ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            // 光标列是 1 基，协议是 0 基。
+            val character = (column - 1).coerceAtLeast(0)
+            val hover = runCatching { session.hover(line, character) }.getOrNull()
+            val definitions = runCatching { session.definition(line, character) }.getOrDefault(emptyList())
+            if (hover == null && definitions.isEmpty()) return@launch
+            _lspInspect.value = LspInspect(line, column, hover, definitions)
+        }
+    }
+
+    fun dismissInspect() {
+        _lspInspect.value = null
+    }
+
     /**
      * 编辑器内容变化后同步给语言服务：合并 500ms 内的连续输入，避免每敲一个字发一次。
      * 没有会话时什么都不做。
@@ -151,6 +174,7 @@ class CodeEditorViewModel @Inject constructor(
                 // 换文件先把上一条会话收掉，避免容器里堆进程。
                 lspSessionRef.detach()
                 _lspDiagnostics.value = emptyList()
+                _lspInspect.value = null
                 lspChangeJob?.cancel()
                 val loadGeneration = lspGeneration.incrementAndGet()
                 val lspServer = LspPluginCatalog.serverFor(path)
