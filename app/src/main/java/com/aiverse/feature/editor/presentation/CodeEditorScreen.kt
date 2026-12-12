@@ -73,6 +73,7 @@ import com.aiverse.core.util.LineDiff
 import com.aiverse.feature.editor.data.EditorSettings
 import com.aiverse.feature.editor.domain.TextMateSetup
 import com.aiverse.feature.editor.domain.lsp.LspCompletionLanguage
+import com.aiverse.feature.editor.domain.lsp.LspDiagnostic
 import com.aiverse.feature.editor.domain.lsp.LspSessionRef
 import com.aiverse.feature.editor.presentation.component.MarkdownPreviewWebView
 import com.aiverse.feature.plugins.domain.PluginUiSlots
@@ -97,6 +98,8 @@ import io.github.rosemoe.sora.event.ContentChangeEvent
 import io.github.rosemoe.sora.event.ScrollEvent
 import io.github.rosemoe.sora.event.SelectionChangeEvent
 import io.github.rosemoe.sora.langs.textmate.TextMateColorScheme
+import io.github.rosemoe.sora.lang.diagnostic.DiagnosticDetail
+import io.github.rosemoe.sora.lang.diagnostic.DiagnosticRegion
 import io.github.rosemoe.sora.langs.textmate.TextMateLanguage
 import io.github.rosemoe.sora.langs.textmate.registry.ThemeRegistry
 import io.github.rosemoe.sora.text.UndoManager
@@ -159,6 +162,7 @@ fun CodeEditorScreen(
     var editorBackground by remember { mutableStateOf<Color?>(null) }
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val saving by viewModel.saving.collectAsStateWithLifecycle()
+    val lspDiagnostics by viewModel.lspDiagnostics.collectAsStateWithLifecycle()
 
     // 编辑器选区（editor.selection.menu）：选中文本与行号范围（1 基）；清空时隐藏插件入口。
     var selectionText by remember { mutableStateOf("") }
@@ -416,7 +420,8 @@ fun CodeEditorScreen(
                             dirty = changed
                         },
                         onEditorTextChanged = viewModel::onEditorTextChanged,
-                        lspSessionRef = viewModel.lspSessionRef
+                        lspSessionRef = viewModel.lspSessionRef,
+                        diagnostics = lspDiagnostics
                     )
                 }
                 if (!previewMode && selectionText.isNotEmpty() && editorSelectionEntries.isNotEmpty()) {
@@ -610,7 +615,8 @@ private fun EditorSurface(
     onSelectionChanged: (text: String, lineStart: Int, lineEnd: Int) -> Unit,
     onContentChanged: (canUndo: Boolean, canRedo: Boolean, dirty: Boolean) -> Unit,
     onEditorTextChanged: (String) -> Unit,
-    lspSessionRef: LspSessionRef?
+    lspSessionRef: LspSessionRef?,
+    diagnostics: List<LspDiagnostic>
 ) {
     // 与实际渲染出的 Compose 主题保持一致，而非跟随系统设置——应用内可单独切换主题。
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
@@ -618,6 +624,24 @@ private fun EditorSurface(
     // sora 的语法分析在后台线程跑，首帧必然还没上色。用一次渐显护住这段窗口，
     // 把「先纯文本后突然上色」的跳变变成内容渐现。
     var revealed by remember(state.content) { mutableStateOf(false) }
+    // 语言服务的诊断画成波浪线：换文件、会话关闭或结果更新时整组重画。
+    LaunchedEffect(diagnostics, editorRef.value) {
+        val editor = editorRef.value ?: return@LaunchedEffect
+        val container = editor.diagnostics ?: return@LaunchedEffect
+        container.reset()
+        if (diagnostics.isEmpty()) return@LaunchedEffect
+        val length = editor.text.length
+        val regions = diagnostics.mapNotNull { item ->
+            val end = item.endOffset.coerceAtMost(length)
+            val start = item.startOffset.coerceAtMost(end)
+            if (end <= start) {
+                null
+            } else {
+                DiagnosticRegion(start, end, item.severity.toShort(), 0L, DiagnosticDetail(item.message))
+            }
+        }
+        if (regions.isNotEmpty()) container.addDiagnostics(regions)
+    }
     LaunchedEffect(state.content) { revealed = true }
     val contentAlpha by animateFloatAsState(
         targetValue = if (revealed) 1f else 0f,

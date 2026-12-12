@@ -11,6 +11,7 @@ import com.aiverse.feature.editor.data.EditorSettingsRepository
 import com.aiverse.feature.editor.domain.PluginCompletionCatalog
 import com.aiverse.feature.editor.domain.PluginLanguageCatalog
 import com.aiverse.feature.editor.domain.TextMateSetup
+import com.aiverse.feature.editor.domain.lsp.LspDiagnostic
 import com.aiverse.feature.editor.domain.lsp.LspSession
 import com.aiverse.feature.editor.domain.lsp.LspSessionRef
 import com.aiverse.feature.plugins.domain.LspPluginCatalog
@@ -76,6 +77,11 @@ class CodeEditorViewModel @Inject constructor(
     /** 当前文档的语言服务会话句柄：语言对象随时读它，会话异步到达也能生效。 */
     val lspSessionRef = LspSessionRef()
 
+    private val _lspDiagnostics = MutableStateFlow<List<LspDiagnostic>>(emptyList())
+
+    /** 语言服务推送的诊断；编辑器据此画波浪线，换文件或会话关闭即清空。 */
+    val lspDiagnostics: StateFlow<List<LspDiagnostic>> = _lspDiagnostics.asStateFlow()
+
     private var lspChangeJob: Job? = null
 
     /** 加载代次：异步起的会话回来时据此判断文件是否已经换了。 */
@@ -115,6 +121,7 @@ class CodeEditorViewModel @Inject constructor(
 
     override fun onCleared() {
         lspGeneration.incrementAndGet()
+        _lspDiagnostics.value = emptyList()
         lspChangeJob?.cancel()
         lspSessionRef.detach()
         super.onCleared()
@@ -143,6 +150,7 @@ class CodeEditorViewModel @Inject constructor(
                 TextMateSetup.ensureInitialized(context)
                 // 换文件先把上一条会话收掉，避免容器里堆进程。
                 lspSessionRef.detach()
+                _lspDiagnostics.value = emptyList()
                 lspChangeJob?.cancel()
                 val loadGeneration = lspGeneration.incrementAndGet()
                 val lspServer = LspPluginCatalog.serverFor(path)
@@ -186,6 +194,11 @@ class CodeEditorViewModel @Inject constructor(
                             if (loadGeneration != lspGeneration.get()) {
                                 session.close()
                             } else {
+                                session.diagnosticsListener = { list ->
+                                    if (loadGeneration == lspGeneration.get()) {
+                                        _lspDiagnostics.value = list
+                                    }
+                                }
                                 lspSessionRef.attach(session)
                             }
                         }
@@ -258,6 +271,8 @@ class CodeEditorViewModel @Inject constructor(
         runCatching { fileAccess.writeFile(path, content) }
             .fold(
                 onSuccess = {
+                    // 告诉语言服务文件已保存：它可据此重跑检查、更新诊断。
+                    lspSessionRef.current?.didSave(content)
                     // 更新基线，否则紧接着的第二次保存会被自己上一次的写入判成冲突。
                     loadedFingerprint = runCatching { fileAccess.fingerprint(path) }.getOrNull()
                     loadedFingerprint?.let { fp ->

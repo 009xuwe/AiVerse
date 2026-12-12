@@ -13,6 +13,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -21,6 +22,14 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
+
+/** 一条诊断（错误 / 警告 / 提示），已转成编辑器文本偏移，供波浪线渲染。 */
+data class LspDiagnostic(
+    val message: String,
+    val severity: Int,
+    val startOffset: Int,
+    val endOffset: Int
+)
 
 /** 一条 LSP 补全候选，已经过长度与换行清洗，可直接塞进编辑器补全列表。 */
 data class LspCompletion(
@@ -47,7 +56,8 @@ class LspSession private constructor(
     private val process: Process,
     private val input: BufferedInputStream,
     private val output: OutputStream,
-    private val uri: String
+    private val uri: String,
+    private val settings: JsonObject
 ) {
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
@@ -63,6 +73,12 @@ class LspSession private constructor(
         private set
 
     private var version = 1
+
+    /** 最近一次同步给 server 的正文，用于算增量区间与把诊断位置换算成文本偏移。 */
+    private var lastText: String = ""
+
+    /** 诊断回调：server 推送新结果时在读取线程调用，调用方自行切线程。 */
+    var diagnosticsListener: ((List<LspDiagnostic>) -> Unit)? = null
 
     private val readerThread = Thread({ readLoop() }, "lsp-$serverId").apply { isDaemon = true }
 
@@ -91,17 +107,24 @@ class LspSession private constructor(
             pending.remove(id)?.complete(message)
             return
         }
-        // server → client 请求：一律回 null，别让它卡在等回应上。
+        // server → client 请求：配置查询按插件 settings 回值，其余一律回空对象，免得它卡住。
         if (idElement != null) {
+            val result: JsonElement = when (method) {
+                "workspace/configuration" -> configurationResponse(message["params"])
+                else -> JsonObject(emptyMap())
+            }
             send(
                 buildJsonObject {
                     put("jsonrpc", "2.0")
                     put("id", idElement)
-                    put("result", JsonObject(emptyMap()))
+                    put("result", result)
                 }
             )
+            return
         }
-        // 通知（发布诊断等）本轮不消费。
+        if (method == "textDocument/publishDiagnostics") {
+            publishDiagnostics(message["params"] as? JsonObject)
+        }
     }
 
     private fun send(message: JsonObject) {
@@ -139,9 +162,19 @@ class LspSession private constructor(
         return result
     }
 
+    /**
+     * 同步文档：只发改动区间，不再每次重发整篇。
+     *
+     * 前后缀对齐后仍算不出一个合法 range 的情况（极端编辑）直接退化成整篇替换，
+     * 协议允许这样，server 也不会因此报错。
+     */
     fun didChange(text: String) {
         if (!ready || closed) return
+        val old = lastText
+        if (old == text) return
+        lastText = text
         version++
+        val change = incrementalChange(old, text)
         runCatching {
             send(
                 buildJsonObject {
@@ -152,11 +185,44 @@ class LspSession private constructor(
                             put("uri", uri)
                             put("version", version)
                         }
-                        put("contentChanges", JsonArray(listOf(buildJsonObject { put("text", text) })))
+                        put("contentChanges", JsonArray(listOf(change)))
                     }
                 }
             )
         }.onFailure { FileLogger.w(TAG, "同步文档失败: $serverId", it) }
+    }
+
+    /** 保存通知：server 可以据此重跑检查。 */
+    fun didSave(text: String) {
+        if (!ready || closed) return
+        runCatching {
+            send(
+                buildJsonObject {
+                    put("jsonrpc", "2.0")
+                    put("method", "textDocument/didSave")
+                    putJsonObject("params") {
+                        putJsonObject("textDocument") { put("uri", uri) }
+                        put("text", text)
+                    }
+                }
+            )
+        }.onFailure { FileLogger.w(TAG, "保存通知失败: $serverId", it) }
+    }
+
+    /** 关闭文档：会话销毁前告诉 server，避免它一直挂着这份文档的状态。 */
+    fun didClose() {
+        if (!ready || closed) return
+        runCatching {
+            send(
+                buildJsonObject {
+                    put("jsonrpc", "2.0")
+                    put("method", "textDocument/didClose")
+                    putJsonObject("params") {
+                        putJsonObject("textDocument") { put("uri", uri) }
+                    }
+                }
+            )
+        }.onFailure { FileLogger.w(TAG, "关闭文档通知失败: $serverId", it) }
     }
 
     /** 同步拿补全；超时或 server 不可用返回空表，调用方直接退回词表补全。 */
@@ -209,9 +275,128 @@ class LspSession private constructor(
             .replace("\r", "")
             .take(MAX_INSERT_CHARS)
 
+    // ---- 文档同步与诊断的位置换算 ----
+
+    /** 把新旧两版正文压成一个最小改动 range；算不出合法区间时退回整篇替换。 */
+    private fun incrementalChange(old: String, new: String): JsonObject {
+        val minLength = minOf(old.length, new.length)
+        var prefix = 0
+        while (prefix < minLength && old[prefix] == new[prefix]) prefix++
+        var suffix = 0
+        while (suffix < minLength - prefix &&
+            old[old.length - 1 - suffix] == new[new.length - 1 - suffix]
+        ) {
+            suffix++
+        }
+        val startOffset = prefix
+        val endOffset = old.length - suffix
+        val inserted = new.substring(prefix, new.length - suffix)
+        if (endOffset < startOffset) return fullChange(new)
+        return buildJsonObject {
+            putJsonObject("range") {
+                put("start", positionJson(old, startOffset))
+                put("end", positionJson(old, endOffset))
+            }
+            put("text", inserted)
+        }
+    }
+
+    private fun fullChange(text: String): JsonObject = buildJsonObject { put("text", text) }
+
+    private fun positionJson(text: String, offset: Int): JsonObject {
+        val (line, character) = positionAt(text, offset)
+        return buildJsonObject {
+            put("line", line)
+            put("character", character)
+        }
+    }
+
+    /** 文本偏移 → 行列（LSP 的 0 基）。 */
+    private fun positionAt(text: String, offset: Int): Pair<Int, Int> {
+        val limit = offset.coerceIn(0, text.length)
+        var line = 0
+        var lineStart = 0
+        var index = 0
+        while (index < limit) {
+            if (text[index] == '\n') {
+                line++
+                lineStart = index + 1
+            }
+            index++
+        }
+        return line to (limit - lineStart)
+    }
+
+    /** 行列 → 文本偏移；越界一律夹到正文范围内，诊断位置异常时不至于崩溃。 */
+    private fun offsetAt(text: String, line: Int, character: Int): Int {
+        var currentLine = 0
+        var offset = 0
+        while (currentLine < line && offset < text.length) {
+            if (text[offset] == '\n') currentLine++
+            offset++
+        }
+        val lineEnd = text.indexOf('\n', offset).let { if (it < 0) text.length else it }
+        return (offset + character).coerceIn(offset, lineEnd)
+    }
+
+    // ---- 服务端请求与通知 ----
+
+    /** `workspace/configuration`：按插件清单里的 settings 分段回值，未声明的段回 null。 */
+    private fun configurationResponse(params: JsonElement?): JsonArray {
+        val items = (params as? JsonObject)?.get("items") as? JsonArray ?: return JsonArray(emptyList())
+        return JsonArray(
+            items.map { item ->
+                val section = (item as? JsonObject)?.get("section")?.jsonPrimitive?.contentOrNull
+                lookupSection(section)
+            }
+        )
+    }
+
+    private fun lookupSection(section: String?): JsonElement {
+        if (section.isNullOrBlank()) return settings
+        var current: JsonElement = settings
+        for (part in section.split('.')) {
+            val obj = current as? JsonObject ?: return JsonNull
+            current = obj[part] ?: return JsonNull
+        }
+        return current
+    }
+
+    /** `textDocument/publishDiagnostics`：转成文本偏移后交给编辑器画波浪线。 */
+    private fun publishDiagnostics(params: JsonObject?) {
+        val listener = diagnosticsListener ?: return
+        val text = lastText
+        val list = params?.get("diagnostics") as? JsonArray ?: JsonArray(emptyList())
+        val result = list.mapNotNull { element ->
+            val item = element as? JsonObject ?: return@mapNotNull null
+            val message = item["message"]?.jsonPrimitive?.contentOrNull
+                ?.replace("\n", " ")
+                ?.take(MAX_DIAGNOSTIC_CHARS)
+                ?: return@mapNotNull null
+            val range = item["range"] as? JsonObject ?: return@mapNotNull null
+            val start = (range["start"] as? JsonObject)?.let {
+                offsetAt(text, it["line"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0,
+                    it["character"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0)
+            } ?: return@mapNotNull null
+            val end = (range["end"] as? JsonObject)?.let {
+                offsetAt(text, it["line"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0,
+                    it["character"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0)
+            } ?: return@mapNotNull null
+            val severity = when (item["severity"]?.jsonPrimitive?.contentOrNull?.toIntOrNull()) {
+                1 -> SEVERITY_ERROR
+                2 -> SEVERITY_WARNING
+                4 -> SEVERITY_HINT
+                else -> SEVERITY_INFO
+            }
+            LspDiagnostic(message, severity, start, end)
+        }
+        runCatching { listener(result) }
+    }
+
     fun close() {
         if (closed) return
         closed = true
+        runCatching { didClose() }
         runCatching {
             send(buildJsonObject { put("jsonrpc", "2.0"); put("id", nextId++); put("method", "shutdown") })
             send(buildJsonObject { put("jsonrpc", "2.0"); put("method", "exit") })
@@ -266,7 +451,8 @@ class LspSession private constructor(
                 process = process,
                 input = BufferedInputStream(process.inputStream),
                 output = process.outputStream,
-                uri = uri
+                uri = uri,
+                settings = server.settings
             )
             // stderr 单独吃掉，避免缓冲区写满把 server 卡死。
             Thread({
@@ -282,6 +468,7 @@ class LspSession private constructor(
                 return null
             }
             session.openDocument(server.languageId, text)
+            session.lastText = text
             session.ready = true
             return session
         }
@@ -309,7 +496,8 @@ class LspSession private constructor(
                             put("snippetSupport", false)
                         }
                     }
-                    putJsonObject("synchronization") { put("didSave", false) }
+                    putJsonObject("synchronization") { put("didSave", true) }
+                    putJsonObject("publishDiagnostics") { put("versionSupport", false) }
                 }
                 putJsonObject("workspace") { put("workspaceFolders", false) }
             }
@@ -377,6 +565,12 @@ class LspSession private constructor(
     }
 }
 
+/** 诊断严重级别，与编辑器波浪线取值一致：3 错误、2 警告、1 提示、0 普通信息。 */
+private const val SEVERITY_ERROR = 3
+private const val SEVERITY_WARNING = 2
+private const val SEVERITY_INFO = 1
+private const val SEVERITY_HINT = 0
+private const val MAX_DIAGNOSTIC_CHARS = 200
 private const val HANDSHAKE_TIMEOUT_MS = 8_000L
 private const val MAX_FRAME_BYTES = 8 * 1024 * 1024
 private const val MAX_HEADER_CHARS = 256
