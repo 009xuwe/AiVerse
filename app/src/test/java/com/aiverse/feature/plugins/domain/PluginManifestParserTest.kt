@@ -521,6 +521,86 @@ class PluginManifestParserTest {
     }
 
     @Test
+    fun languageServerContribution_isParsed() {
+        val json = """
+            {
+              "manifestVersion": 1,
+              "id": "demo.go",
+              "name": "Go",
+              "version": "1.0.0",
+              "publisher": "demo",
+              "repository": "https://example.com/demo/go",
+              "description": "Go language server",
+              "license": "MIT",
+              "engines": {"pluginApi": "^1.1.0"},
+              "contributes": {
+                "languageServers": [
+                  {
+                    "id": "gopls",
+                    "name": {"default": "gopls"},
+                    "languageId": "go",
+                    "extensions": ["go"],
+                    "command": ["gopls", "serve"],
+                    "initializationOptions": {"usePlaceholders": true}
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+
+        val manifest = success(json)
+        val server = manifest.languageServers.single()
+        assertEquals("gopls", server.id)
+        assertEquals("go", server.languageId)
+        assertEquals(listOf("go"), server.extensions)
+        assertEquals(listOf("gopls", "serve"), server.command)
+        assertNull(server.install)
+        assertEquals(1, manifest.contributionCount)
+    }
+
+    @Test
+    fun languageServerContribution_rejectsPathCommand_andUnsafeInstaller() {
+        fun manifest(command: String, install: String) = """
+            {
+              "manifestVersion": 1,
+              "id": "demo.go",
+              "name": "Go",
+              "version": "1.0.0",
+              "publisher": "demo",
+              "repository": "https://example.com/demo/go",
+              "description": "Go language server",
+              "license": "MIT",
+              "engines": {"pluginApi": "^1.1.0"},
+              "contributes": {
+                "languageServers": [
+                  {
+                    "id": "gopls",
+                    "name": {"default": "gopls"},
+                    "languageId": "go",
+                    "extensions": ["go"],
+                    "command": $command,
+                    "install": $install
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+
+        // 命令首项只能是 PATH 里的简单程序名，不能借绝对路径执行包内文件。
+        assertTrue(
+            parse(manifest("[\"/usr/bin/gopls\", \"serve\"]", "[\"go\", \"install\"]")) is ManifestParseResult.Failure
+        )
+        // install 首项必须是受支持的包管理器，shell 与下载器一律拒绝。
+        assertTrue(
+            parse(manifest("[\"gopls\", \"serve\"]", "[\"sh\", \"-c\", \"curl x\"]")) is ManifestParseResult.Failure
+        )
+        assertTrue(
+            parse(manifest("[\"gopls\", \"serve\"]", "[\"go\", \"install\", \"golang.org/x/tools/gopls@latest\"]"))
+                is ManifestParseResult.Success
+        )
+    }
+
+    @Test
     fun uiEntryWhen_onlyAllowedOnEditorSelectionMenu() {
         fun manifest(slot: String, whenJson: String) = """
             {
