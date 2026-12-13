@@ -31,7 +31,7 @@ plugin.zip
       tools / hooks / sessionSources / 动作入口 → 按需启动插件进程（JSON-RPC over stdio）
       页面类入口 → 宿主 WebView 加载 HTML，经页面桥调用宿主
       skills / agents / mcp / styleTokens → 纯声明式，直接注册
-      提供商 → 插件运行时调 host.providers.register 注册，随插件启停增删
+      提供商 → 清单里的 contributes.providers 由启用时写入；运行时 host.providers.register 再改地址、补模型
 ```
 
 ## 推荐组合：TypeScript + Vue
@@ -80,7 +80,7 @@ plugin.zip
 | 使用主题、组件、插件事件与文件订阅 | `aicode-*`、`events`、`fs.watch` | [页面样式、组件与事件](./ui-components)<br>[页面桥与槽位入口](./page) |
 | 直接调用已配置的模型并编排工具循环 | `modelAccess` + `model.*` | [模型句柄与流式调用](./model-handles) |
 | 创建 App 外的悬浮窗口 | `overlay` | [系统浮层](./overlay) |
-| 执行 Android 命令或接入上游模型服务 | `shizuku` + `host.providers.register` | [Shizuku 与插件提供商](./shizuku-providers) |
+| 执行 Android 命令或接入上游模型服务 | `shizuku` + `providers`（或 `host.providers.register`） | [Shizuku 与插件提供商](./shizuku-providers) |
 | 接入外部会话列表与历史消息 | `sessionSources` + `runtime` | [外部会话源协议](./session) |
 
 ## 信任与授权

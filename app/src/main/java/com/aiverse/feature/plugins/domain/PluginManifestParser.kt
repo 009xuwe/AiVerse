@@ -68,6 +68,7 @@ object PluginManifestParser {
     private val SSH_KEYS = setOf("purpose")
     private val BACKUP_KEYS = setOf("purpose")
     private val MODEL_ACCESS_KEYS = setOf("purpose")
+    private val PROVIDER_KEYS = setOf("id", "name", "description", "format", "baseUrl")
     private val OVERLAY_KEYS = setOf("purpose", "surfaces")
     private val LANGUAGE_KEYS = setOf("id", "name", "scopeName", "grammar", "extensions", "filenames")
     private val COMPLETION_KEYS = setOf("id", "file", "extensions", "filenames")
@@ -126,6 +127,8 @@ object PluginManifestParser {
     private const val MAX_SSH_PURPOSE = 200
     private const val MAX_BACKUP_PURPOSE = 200
     private const val MAX_MODEL_ACCESS_PURPOSE = 200
+    private const val MAX_PROVIDERS = 64
+    private const val MAX_PROVIDER_BASE_URL = 2048
     private const val MAX_OVERLAY_PURPOSE = 200
     private const val MAX_WORKSPACE_TOOL_ICON = 32
     private const val MAX_WORKSPACE_TOOL_CATEGORY = 32
@@ -239,6 +242,7 @@ object PluginManifestParser {
                     overlay = contributes.overlay,
                     backup = contributes.backup,
                     modelAccess = contributes.modelAccess,
+                    providers = contributes.providers,
                     languages = contributes.languages,
                     completions = contributes.completions,
                     languageServers = contributes.languageServers,
@@ -484,6 +488,7 @@ object PluginManifestParser {
             val overlay: PluginOverlayRef?,
             val backup: PluginBackupRef?,
             val modelAccess: PluginModelAccessRef?,
+            val providers: List<PluginProviderRef>,
             val configPage: String?,
             val styleTokens: PluginStyleTokensRef?,
             val languages: List<PluginLanguageRef>,
@@ -508,6 +513,7 @@ object PluginManifestParser {
                 overlay = null,
                 backup = null,
                 modelAccess = null,
+                providers = emptyList(),
                 configPage = null,
                 styleTokens = null,
                 languages = emptyList(),
@@ -520,7 +526,7 @@ object PluginManifestParser {
                 it != "skills" && it != "agents" && it != "workspaceTools" && it != "uiEntries" &&
                     it != "tools" && it != "hooks" && it != "mcp" &&
                     it != "sessionSources" && it != "shizuku" && it != "ssh" && it != "overlay" && it != "backup" &&
-                    it != "modelAccess" && it != "configPage" && it != "styleTokens" && it != "languages" &&
+                    it != "modelAccess" && it != "providers" && it != "configPage" && it != "styleTokens" && it != "languages" &&
                     it != "completions" && it != "languageServers"
             }.forEach {
                 err(PluginErrorCode.UNSUPPORTED_CONTRIBUTION, it)
@@ -563,6 +569,8 @@ object PluginManifestParser {
                     if (contributes["modelAccess"] != null) ok = false
                     null
                 }
+            val providers = readProviders(contributes["providers"], "contributes.providers")
+                ?: run { ok = false; emptyList() }
             if (hooks.any { it.event in PluginHookEvents.BACKUP } && backup == null) {
                 missing("contributes.backup")
                 ok = false
@@ -593,6 +601,7 @@ object PluginManifestParser {
             if (ok && skills.isEmpty() && agents.isEmpty() && workspaceTools.isEmpty() && uiEntries.isEmpty() &&
                 tools.isEmpty() && hooks.isEmpty() && mcp.isEmpty() && sessionSources.isEmpty() &&
                 shizuku == null && ssh == null && overlay == null && backup == null && modelAccess == null &&
+                providers.isEmpty() &&
                 configPage == null && styleTokens == null && languages.isEmpty() && completions.isEmpty() &&
                 languageServers.isEmpty()
             ) {
@@ -601,8 +610,8 @@ object PluginManifestParser {
             }
             return if (ok) Contributes(
                 skills, agents, workspaceTools, uiEntries, tools, hooks, mcp, sessionSources,
-                shizuku, ssh, overlay, backup, modelAccess, configPage, styleTokens, languages, completions,
-                languageServers
+                shizuku, ssh, overlay, backup, modelAccess, providers, configPage, styleTokens, languages,
+                completions, languageServers
             ) else null
         }
 
@@ -1152,6 +1161,73 @@ object PluginManifestParser {
                 return null
             }
             return PluginModelAccessRef(purpose)
+        }
+
+        /**
+         * `contributes.providers`：每项声明一条「插件自带网关」的供应商记录。
+         *
+         * 只允许 OpenAI 兼容格式（与 schema 一致）；地址必须是绝对 http(s) 且不带账号信息，
+         * 否则宿主会把请求发到清单控制不了的地方。局部 ID 在单份清单内唯一。
+         */
+        private fun readProviders(raw: JsonElement?, path: String): List<PluginProviderRef>? {
+            if (raw == null) return emptyList()
+            val array = raw as? JsonArray ?: return null.also { invalid(path) }
+            if (array.size > MAX_PROVIDERS) return null.also { invalid(path) }
+            val result = mutableListOf<PluginProviderRef>()
+            var ok = true
+            array.forEachIndexed { index, element ->
+                val itemPath = "$path[$index]"
+                val item = element as? JsonObject
+                if (item == null) {
+                    invalid(itemPath)
+                    ok = false
+                    return@forEachIndexed
+                }
+                item.keys.filter { it !in PROVIDER_KEYS }.forEach {
+                    err(PluginErrorCode.UNSUPPORTED_FIELD, "$itemPath.$it")
+                    ok = false
+                }
+                val id = item["id"]?.stringOrNull()?.takeIf { LOCAL_ID.matches(it) }
+                val name = item["name"]?.let { parseLocalized(it, "$itemPath.name", MAX_NAME) }
+                val description = item["description"]?.let {
+                    parseLocalized(it, "$itemPath.description", MAX_DESCRIPTION)
+                }
+                val format = item["format"]?.stringOrNull()
+                val baseUrl = item["baseUrl"]?.stringOrNull()?.trim()
+                    ?.takeIf { it.length <= MAX_PROVIDER_BASE_URL && isHttpUrl(it) }
+                if (id == null) { invalid("$itemPath.id"); ok = false }
+                if (name == null) { invalid("$itemPath.name"); ok = false }
+                if (description == null) { invalid("$itemPath.description"); ok = false }
+                if (format != PluginProviderFormats.OPENAI) { invalid("$itemPath.format"); ok = false }
+                if (baseUrl == null) { invalid("$itemPath.baseUrl"); ok = false }
+                if (id != null && result.any { it.id == id }) {
+                    err(PluginErrorCode.DUPLICATE_ID, "$path.$id")
+                    ok = false
+                }
+                if (id != null && name != null && description != null && baseUrl != null &&
+                    format == PluginProviderFormats.OPENAI && result.none { it.id == id }
+                ) {
+                    result += PluginProviderRef(
+                        id = id,
+                        name = name,
+                        description = description,
+                        format = PluginProviderFormats.OPENAI,
+                        baseUrl = baseUrl
+                    )
+                }
+            }
+            return if (ok) result else null
+        }
+
+        /** 绝对 http(s) 且不含账号信息；端口与路径交给插件自行安排。 */
+        private fun isHttpUrl(text: String): Boolean {
+            val uri = try {
+                URI(text)
+            } catch (e: URISyntaxException) {
+                return false
+            }
+            return (uri.scheme == "http" || uri.scheme == "https") &&
+                !uri.host.isNullOrBlank() && uri.userInfo == null
         }
 
         private fun readOverlay(raw: JsonElement?, path: String): PluginOverlayRef? {

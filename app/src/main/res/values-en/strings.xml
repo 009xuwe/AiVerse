@@ -491,6 +491,8 @@
     <string name="plugins_overlay_section">Overlay</string>
     <string name="plugins_model_access_section">Model access</string>
     <string name="plugins_model_access_desc">Can call your configured AI providers; requests count toward that provider&#8217;s usage</string>
+    <string name="plugins_providers_section">Bundled provider</string>
+    <string name="plugins_providers_desc">OpenAI-compatible gateway run by the plugin; added to your provider list once enabled</string>
     <string name="plugins_overlay_system_missing">Enable "Display over other apps" in Settings → App permissions first.</string>
     <string name="plugins_overlay_notification_title">Plugin overlays are running</string>
     <string name="plugins_overlay_notification_text">A plugin is showing content above other apps</string>

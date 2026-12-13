@@ -491,6 +491,8 @@
     <string name="plugins_overlay_section">悬浮窗</string>
     <string name="plugins_model_access_section">模型调用</string>
     <string name="plugins_model_access_desc">可调用你配置的 AI 供应商，请求会计入对应渠道的用量</string>
+    <string name="plugins_providers_section">自带供应商</string>
+    <string name="plugins_providers_desc">插件在本机运行的 OpenAI 兼容网关，启用后自动加入供应商列表</string>
     <string name="plugins_overlay_system_missing">请先在「设置 → 软件权限」中开启「显示在其他应用上层」</string>
     <string name="plugins_overlay_notification_title">插件悬浮窗运行中</string>
     <string name="plugins_overlay_notification_text">有插件正在其他应用上方显示内容</string>

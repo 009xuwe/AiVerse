@@ -103,7 +103,7 @@ Only these 5 keys are allowed inside `runtime`. `runtime` is mandatory when: `co
 
 ## Contribution types
 
-`contributes` is an object whose allowed keys are **exactly these 15**; any other key is rejected with `UNSUPPORTED_CONTRIBUTION`. Writing `contributes` with all 15 items empty is also invalid.
+`contributes` is an object whose allowed keys are **exactly these 16**; any other key is rejected with `UNSUPPORTED_CONTRIBUTION`. Writing `contributes` with all 16 items empty is also invalid.
 
 | Key | Shape | Purpose | Needs runtime |
 | --- | --- | --- | --- |
@@ -119,6 +119,7 @@ Only these 5 keys are allowed inside `runtime`. `runtime` is mandatory when: `co
 | `ssh` | object | Declares SSH bridge use | no |
 | `backup` | object | Declares receiving backup / restore events | no |
 | `modelAccess` | object | Declares calling the user's configured providers | no |
+| `providers` | array ≤ 64 | OpenAI-compatible upstreams bundled by the plugin | yes |
 | `overlay` | object | Declares system overlays | no |
 | `styleTokens` | object | Purely decorative host appearance | no |
 | `configPage` | string | Config page inside the plugin detail | no |

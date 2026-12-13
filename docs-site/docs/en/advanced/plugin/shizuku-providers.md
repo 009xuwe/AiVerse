@@ -37,7 +37,27 @@ const result = await hostCall('host.shizuku.exec', {
 
 ## Plugin providers
 
-The manifest no longer declares providers. At runtime the plugin registers an upstream service through `aicode.providers.register` / `host.providers.register`, with `openai`, `anthropic` or `gemini` format.
+Both routes are supported. Declare fixed entries under `contributes.providers` (only `openai`) and the host writes them into the provider list when the plugin is enabled, so nothing waits for the plugin's own service to boot; once the service is up, use `aicode.providers.register` / `host.providers.register` to change the URL, add models, or register `anthropic` / `gemini` upstreams.
+
+### Manifest declaration
+
+```json
+{
+  "contributes": {
+    "providers": [
+      {
+        "id": "gateway",
+        "name": {"default": "Local Gateway", "zh-CN": "本地网关"},
+        "description": "OpenAI-compatible gateway running inside the plugin",
+        "format": "openai",
+        "baseUrl": "http://127.0.0.1:18080/v1"
+      }
+    ]
+  }
+}
+```
+
+Fields and limits are in the [manifest reference](/en/advanced/plugin/manifest#providers). Writing only fills missing entries: an existing entry keeps the name, models, key and proxy the user edited; entries dropped from the manifest are removed on the next enable; disabling or uninstalling the plugin clears the whole set.
 
 ### Register
 

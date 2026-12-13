@@ -642,4 +642,101 @@ class PluginManifestParserTest {
             parse(manifest("editor.selection.menu", "{}")) is ManifestParseResult.Failure
         )
     }
+
+    private fun manifestWithContributes(name: String, contributes: String) = """
+        {
+          "manifestVersion": 1,
+          "id": "$name",
+          "name": "Demo",
+          "version": "1.1.1",
+          "publisher": "demo",
+          "repository": "https://example.com/demo/$name",
+          "description": "Demo plugin",
+          "license": "MIT",
+          "engines": {"pluginApi": "^1.1.0"},
+          "contributes": $contributes
+        }
+    """.trimIndent()
+
+    @Test
+    fun providersContribution_isParsedAndCounted() {
+        val manifest = success(
+            manifestWithContributes(
+                "demo.gateway",
+                """
+                {
+                  "providers": [
+                    {
+                      "id": "gateway",
+                      "name": {"default": "Doubao Gateway", "zh-CN": "豆包网页网关"},
+                      "description": {"default": "Local OpenAI-compatible gateway"},
+                      "format": "openai",
+                      "baseUrl": "http://127.0.0.1:18765/v1"
+                    }
+                  ]
+                }
+                """.trimIndent()
+            )
+        )
+        val provider = manifest.providers.single()
+        assertEquals("gateway", provider.id)
+        assertEquals("豆包网页网关", provider.name.resolve("zh-CN"))
+        assertEquals(PluginProviderFormats.OPENAI, provider.format)
+        assertEquals("http://127.0.0.1:18765/v1", provider.baseUrl)
+        assertEquals(1, manifest.contributionCount)
+    }
+
+    @Test
+    fun providerFormatOtherThanOpenAi_isRejected() {
+        val result = parse(
+            manifestWithContributes(
+                "demo.gateway",
+                """
+                {
+                  "providers": [
+                    {
+                      "id": "gateway",
+                      "name": "Gateway",
+                      "description": "Anthropic gateway",
+                      "format": "anthropic",
+                      "baseUrl": "http://127.0.0.1:18765/v1"
+                    }
+                  ]
+                }
+                """.trimIndent()
+            )
+        )
+        assertTrue(result is ManifestParseResult.Failure)
+        assertTrue(
+            result is ManifestParseResult.Failure &&
+                result.errors.any { it.detail == "contributes.providers[0].format" }
+        )
+    }
+
+    @Test
+    fun providerBaseUrlMustBeAbsoluteHttp() {
+        val result = parse(
+            manifestWithContributes(
+                "demo.gateway",
+                """
+                {
+                  "providers": [
+                    {
+                      "id": "gateway",
+                      "name": "Gateway",
+                      "description": "Bad url",
+                      "format": "openai",
+                      "baseUrl": "127.0.0.1:18765"
+                    }
+                  ]
+                }
+                """.trimIndent()
+            )
+        )
+        assertTrue(result is ManifestParseResult.Failure)
+        assertTrue(
+            result is ManifestParseResult.Failure &&
+                result.errors.any { it.detail == "contributes.providers[0].baseUrl" }
+        )
+    }
 }

@@ -213,6 +213,20 @@ data class PluginModelAccessDefinition(
     val purpose: String
 )
 
+/**
+ * 插件声明的自带供应商：启用后由宿主写入供应商列表，停用或卸载时删除。
+ * 名称按系统语言在注册时解析，因此这里保留 [LocalizedText]。
+ */
+data class PluginProviderDefinition(
+    val pluginId: String,
+    val localId: String,
+    val name: LocalizedText,
+    val description: LocalizedText,
+    val format: String,
+    val baseUrl: String,
+    val pluginVersion: String
+)
+
 /** 已校验存在性的宿主托管浮层页面。 */
 data class PluginOverlaySurface(
     val pluginId: String,
@@ -314,6 +328,7 @@ data class PluginContent(
     val overlay: PluginOverlayDefinition? = null,
     val backup: PluginBackupDefinition? = null,
     val modelAccess: PluginModelAccessDefinition? = null,
+    val providers: List<PluginProviderDefinition> = emptyList(),
     val configPage: PluginPage? = null,
     val languages: List<PluginLanguage> = emptyList(),
     val completions: List<PluginCompletion> = emptyList(),
@@ -419,6 +434,17 @@ object PluginContentLoader {
                 purpose = it.purpose
             )
         }
+        val providers = manifest.providers.map { provider ->
+            PluginProviderDefinition(
+                pluginId = manifest.id,
+                localId = provider.id,
+                name = provider.name,
+                description = provider.description,
+                format = provider.format,
+                baseUrl = provider.baseUrl,
+                pluginVersion = manifest.version.toString()
+            )
+        }
         val overlay = manifest.overlay?.let { declaration ->
             val surfaces = declaration.surfaces.mapNotNull { surface ->
                 loadOverlaySurface(dir, manifest.id, manifest.version.toString(), surface, errors)
@@ -451,6 +477,7 @@ object PluginContentLoader {
                     overlay = overlay,
                     backup = backup,
                     modelAccess = modelAccess,
+                    providers = providers,
                     configPage = configPage,
                     languages = languages,
                     completions = completions,
