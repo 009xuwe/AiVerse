@@ -584,7 +584,8 @@ class LspSession private constructor(
     private fun JsonObject?.support(name: String): Boolean {
         val value = this?.get(name) ?: return false
         if (value is JsonNull) return false
-        return if (value is JsonPrimitive && value.isBoolean) value.boolean else true
+        // 布尔字面量按值判断；对象（能力配置）一律视为支持。
+        return if (value is JsonPrimitive) value.content != "false" else true
     }
 
     private fun handshake(server: PluginLanguageServer): Boolean {

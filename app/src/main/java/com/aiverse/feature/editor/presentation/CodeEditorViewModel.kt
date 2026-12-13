@@ -160,10 +160,10 @@ class CodeEditorViewModel @Inject constructor(
     /** 用户在候选列表里选定 server：记住这次选择，再用它重开会话。 */
     fun selectLspServer(key: String) {
         val path = loadedPath ?: return
+        val server = LspPluginCatalog.serversFor(path).firstOrNull { it.key == key } ?: return
         // 记下「插件版本 + server key」：插件升级后版本对不上，会重新问一次。
         context.getSharedPreferences(LSP_PREFS, 0).edit()
             .putString("server:$path", "${server.pluginVersion}|$key").apply()
-        val server = LspPluginCatalog.serversFor(path).firstOrNull { it.key == key } ?: return
         val current = uiState.value as? EditorUiState.Success ?: return
         val text = current.content
         val generation = lspGeneration.incrementAndGet()
