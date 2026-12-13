@@ -96,9 +96,9 @@ import compose.icons.feathericons.Settings
 import compose.icons.feathericons.X
 import io.github.rosemoe.sora.event.ContentChangeEvent
 import io.github.rosemoe.sora.event.ScrollEvent
+import io.github.rosemoe.sora.event.LongPressEvent
 import io.github.rosemoe.sora.event.SelectionChangeEvent
 import io.github.rosemoe.sora.langs.textmate.TextMateColorScheme
-import io.github.rosemoe.sora.event.LongPressEvent
 import io.github.rosemoe.sora.lang.diagnostic.DiagnosticDetail
 import io.github.rosemoe.sora.lang.diagnostic.DiagnosticRegion
 import io.github.rosemoe.sora.langs.textmate.TextMateLanguage
@@ -824,10 +824,12 @@ private fun EditorSurface(
                         )
                     }
                 }
-                subscribeAlways(LongPressEvent::class.java) { event ->
+                subscribeAlways(LongPressEvent::class.java) {
                     // 长按不拦截默认选词，只额外问一次语言服务：有悬停说明或定义就弹窗。
+                    // 位置取光标所在行列（sora 的 LongPressEvent 不暴露坐标），长按会先把光标落到按下的位置。
                     if (lspSessionRef != null) {
-                        onLongPress(event.position.line, event.position.column + 1)
+                        val at = editorView.cursor
+                        onLongPress(at.leftLine, at.leftColumn + 1)
                     }
                 }
                 subscribeAlways(SelectionChangeEvent::class.java) {
