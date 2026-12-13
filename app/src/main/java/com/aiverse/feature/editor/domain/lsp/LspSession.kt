@@ -88,6 +88,22 @@ class LspSession private constructor(
     /** 最近一次同步给 server 的正文，用于算增量区间与把诊断位置换算成文本偏移。 */
     private var lastText: String = ""
 
+    /** server 是否声明了 diagnosticProvider：声明了才值得主动拉取。 */
+    @Volatile
+    private var supportsPullDiagnostics = false
+    private var supportsHover = false
+    private var supportsDefinition = false
+    private var supportsCompletion = false
+
+    /** 悬停说明是否可用；服务端没声明时界面上不必再问。 */
+    val canHover: Boolean get() = ready && supportsHover
+
+    /** 跳转定义是否可用。 */
+    val canDefinition: Boolean get() = ready && supportsDefinition
+
+    /** 补全是否可用。 */
+    val canComplete: Boolean get() = ready && supportsCompletion
+
     /** 诊断回调：server 推送新结果时在读取线程调用，调用方自行切线程。 */
     var diagnosticsListener: ((List<LspDiagnostic>) -> Unit)? = null
 
@@ -431,12 +447,27 @@ class LspSession private constructor(
         return current
     }
 
-    /** `textDocument/publishDiagnostics`：转成文本偏移后交给编辑器画波浪线。 */
+    /** `textDocument/publishDiagnostics`：server 主动推送时更新波浪线。 */
     private fun publishDiagnostics(params: JsonObject?) {
         val listener = diagnosticsListener ?: return
-        val text = lastText
         val list = params?.get("diagnostics") as? JsonArray ?: JsonArray(emptyList())
-        val result = list.mapNotNull { element ->
+        runCatching { listener(parseDiagnostics(list)) }
+    }
+
+    /** 主动拉一次诊断：server 声明了 diagnosticProvider 才有意义，结果直接替换当前波浪线。 */
+    fun pullDiagnostics() {
+        if (!ready || closed || !supportsPullDiagnostics) return
+        val listener = diagnosticsListener ?: return
+        val params = buildJsonObject { putJsonObject("textDocument") { put("uri", uri) } }
+        val response = request("textDocument/diagnostic", params, HOVER_TIMEOUT_MS) ?: return
+        val result = response["result"] as? JsonObject ?: return
+        val items = result["items"] as? JsonArray ?: return
+        runCatching { listener(parseDiagnostics(items)) }
+    }
+
+    private fun parseDiagnostics(list: JsonArray): List<LspDiagnostic> {
+        val text = lastText
+        return list.mapNotNull { element ->
             val item = element as? JsonObject ?: return@mapNotNull null
             val message = item["message"]?.jsonPrimitive?.contentOrNull
                 ?.replace("\n", " ")
@@ -459,8 +490,8 @@ class LspSession private constructor(
             }
             LspDiagnostic(message, severity, start, end)
         }
-        runCatching { listener(result) }
     }
+
 
     fun close() {
         if (closed) return
@@ -549,6 +580,14 @@ class LspSession private constructor(
         }
     }
 
+    /** LSP 能力字段既可能是 true 也可能是配置对象；false、null 或缺失都表示不支持。 */
+    private fun JsonObject?.support(name: String): Boolean {
+        val value = this?.get(name) ?: return false
+        if (value is JsonNull) return false
+        // 布尔字面量按值判断；对象（能力配置）一律视为支持。
+        return if (value is JsonPrimitive) value.content != "false" else true
+    }
+
     private fun handshake(server: PluginLanguageServer): Boolean {
         val params = buildJsonObject {
             put("processId", JsonPrimitive(android.os.Process.myPid()))
@@ -579,6 +618,11 @@ class LspSession private constructor(
             FileLogger.w(TAG, "语言服务初始化被拒: ${server.key}")
             return false
         }
+        val capabilities = (response["result"] as? JsonObject)?.get("capabilities") as? JsonObject
+        supportsPullDiagnostics = capabilities.support("diagnosticProvider")
+        supportsHover = capabilities.support("hoverProvider")
+        supportsDefinition = capabilities.support("definitionProvider")
+        supportsCompletion = capabilities.support("completionProvider")
         runCatching {
             send(buildJsonObject { put("jsonrpc", "2.0"); put("method", "initialized"); put("params", JsonObject(emptyMap())) })
         }.onFailure { return false }

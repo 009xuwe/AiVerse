@@ -22,4 +22,10 @@ object LspPluginCatalog {
 
     /** 当前文件该用的语言服务；没有则返回 null，编辑器按原样工作。 */
     fun serverFor(path: String): PluginLanguageServer? = entries.firstOrNull { it.matches(path) }
+
+    /** 按 key（pluginId/localId）反查，供安装入口定位安装命令。 */
+    fun serverByKey(key: String): PluginLanguageServer? = entries.firstOrNull { it.key == key }
+
+    /** 这个文件命中的全部 server：多于一个时由编辑器让用户选，只有一个时直接用。 */
+    fun serversFor(path: String): List<PluginLanguageServer> = entries.filter { it.matches(path) }
 }
