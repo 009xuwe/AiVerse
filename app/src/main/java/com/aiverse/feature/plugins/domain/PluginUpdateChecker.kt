@@ -66,6 +66,10 @@ class PluginUpdateChecker @Inject constructor(
                 FileLogger.w(TAG, "静默检查读取插件索引失败: ${source.id}", e)
                 return@flatMap emptyList<PendingPluginUpdate>()
             }
+            // 启动这次真联网取回了新索引，就把取回时间记下来，进商店时不必再打一遍。
+            if (!snapshot.stale) {
+                sourceRepository.markFetched(source.id, snapshot.fetchedAt)
+            }
             snapshot.index.plugins.mapNotNull { plugin ->
                 val installedVersion = installed[plugin.id] ?: return@mapNotNull null
                 if (!PluginUpdateLogic.isNewer(plugin.version, installedVersion)) return@mapNotNull null

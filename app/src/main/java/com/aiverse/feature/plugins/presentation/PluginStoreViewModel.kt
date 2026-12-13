@@ -12,6 +12,7 @@ import com.aiverse.feature.plugins.data.index.PluginIndexException
 import com.aiverse.feature.plugins.data.index.PluginIndexPlugin
 import com.aiverse.feature.plugins.data.index.PluginIndexSnapshot
 import com.aiverse.feature.plugins.data.index.PluginIndexSource
+import com.aiverse.feature.plugins.data.index.isIndexCacheFresh
 import com.aiverse.feature.plugins.data.index.PluginRepoStats
 import com.aiverse.feature.plugins.data.index.PluginOfficialRepositories
 import com.aiverse.feature.plugins.data.index.PluginIndexSourceRepository
@@ -267,8 +268,6 @@ class PluginStoreViewModel @Inject constructor(
 
     /** 活动来源（开启状态）变化时才重新拉取；markFetched 等只改时间戳的写入不会触发加载。 */
     private var loadedKey: List<String>? = null
-    /** 本次进程/页面生命周期内是否已经自动刷过一次索引；手动刷新不受它限制。 */
-    private var autoRefreshedOnce = false
     /** 榜单按来源缓存在内存：换时段重算热榜时先用它，避免每次切 chip 都联网。 */
     private var rankingsBySource: Map<String, PluginStoreRanking> = emptyMap()
     /** 本时段是否已经探测过榜单；同一时段内不重复打网络。 */
@@ -375,17 +374,18 @@ class PluginStoreViewModel @Inject constructor(
     }
 
     /**
-     * 本次进入插件页只自动刷一次索引。
+     * 每次进入插件页只补拉过期的索引，没过期就什么都不做。
      *
-     * 返回插件详情、在已安装/商店之间来回切 tab 都会重新触发进入事件，
-     * 每次都联网会让列表反复闪、也浪费流量；这里用一次性开关兜住，
-     * 之后要更新交给下拉刷新（[refresh]）。
+     * 与商店进入事件的口径一致：详情返回、在已安装/商店之间切 tab 都会重新触发进入，
+     * 全都重载会让列表反复闪；只要所有来源都还在一小时有效期内就直接沿用当前列表。
+     * 真要强制联网交给下拉刷新（[refresh]）。
      */
     fun onStoreOpened() {
-        if (loadJob?.isActive == true) return
-        if (autoRefreshedOnce) return
-        autoRefreshedOnce = true
-        refresh()
+        if (_state.value.loading) return
+        val now = System.currentTimeMillis()
+        if (_state.value.sources.any { !isIndexCacheFresh(it.lastFetchedAt, now) }) {
+            loadAll(force = false)
+        }
     }
 
     /**

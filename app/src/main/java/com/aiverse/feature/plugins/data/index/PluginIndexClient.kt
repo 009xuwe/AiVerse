@@ -998,9 +998,6 @@ class PluginIndexClient @Inject constructor(
             (bytes[2] == 0x07.toByte() && bytes[3] == 0x08.toByte())
     }
 
-    private fun isIndexCacheFresh(lastFetchedAt: Long, now: Long): Boolean =
-        lastFetchedAt > 0L && now - lastFetchedAt < INDEX_CACHE_TTL_MS
-
     private fun logoCacheFile(url: String): File? {
         val uri = runCatching { URI(url) }.getOrNull() ?: return null
         if (uri.scheme != "https" || uri.host.isNullOrBlank()) return null
@@ -1354,8 +1351,6 @@ class PluginIndexClient @Inject constructor(
 
         /** 进度回调节流间隔，与 ApkDownloader 保持一致。 */
         const val PROGRESS_INTERVAL_MS = 100L
-        /** 索引缓存有效期：一小时内重复进商店不再打网络。 */
-        const val INDEX_CACHE_TTL_MS = 60L * 60 * 1000
         /** 商店图标本地缓存有效期：过期的先垫旧图，再异步回源。 */
         const val LOGO_CACHE_TTL_MS = 7L * 24 * 60 * 60 * 1000
         /** 单张商店图标上限，与包内图标同一量级即可。 */
@@ -1396,3 +1391,10 @@ class PluginIndexClient @Inject constructor(
         const val MAX_ARCHIVE_BYTES = 64L * 1024 * 1024
     }
 }
+
+/** 索引一小时内复用：既给 [PluginIndexClient.fetchIndex] 判缓存，也给商店判断要不要补拉。 */
+internal const val PLUGIN_INDEX_CACHE_TTL_MS = 60L * 60 * 1000
+
+/** 上次成功取回距今是否还在一小时有效期内。 */
+internal fun isIndexCacheFresh(lastFetchedAt: Long, now: Long): Boolean =
+    lastFetchedAt > 0L && now - lastFetchedAt < PLUGIN_INDEX_CACHE_TTL_MS
