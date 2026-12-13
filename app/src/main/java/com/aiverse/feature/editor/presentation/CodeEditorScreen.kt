@@ -29,6 +29,8 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -91,6 +93,7 @@ import compose.icons.feathericons.ChevronLeft
 import compose.icons.feathericons.ChevronRight
 import compose.icons.feathericons.Code
 import compose.icons.feathericons.Eye
+import compose.icons.feathericons.MoreHorizontal
 import compose.icons.feathericons.Save
 import compose.icons.feathericons.Settings
 import compose.icons.feathericons.X
@@ -105,6 +108,7 @@ import io.github.rosemoe.sora.langs.textmate.TextMateLanguage
 import io.github.rosemoe.sora.langs.textmate.registry.ThemeRegistry
 import io.github.rosemoe.sora.text.UndoManager
 import io.github.rosemoe.sora.widget.CodeEditor
+import io.github.rosemoe.sora.widget.component.EditorAutoCompletion
 import io.github.rosemoe.sora.widget.schemes.EditorColorScheme
 import kotlin.math.abs
 
@@ -167,6 +171,7 @@ fun CodeEditorScreen(
     val lspInspect by viewModel.lspInspect.collectAsStateWithLifecycle()
     val lspInstall by viewModel.lspInstall.collectAsStateWithLifecycle()
     var showProblems by remember { mutableStateOf(false) }
+    var showLspMenu by remember { mutableStateOf(false) }
 
     // 编辑器选区（editor.selection.menu）：选中文本与行号范围（1 基）；清空时隐藏插件入口。
     var selectionText by remember { mutableStateOf("") }
@@ -316,6 +321,50 @@ fun CodeEditorScreen(
                         if (lspDiagnostics.isNotEmpty()) {
                             TextButton(onClick = { showProblems = true }) {
                                 Text("${lspDiagnostics.size} 个问题")
+                            }
+                        }
+                        if ((state as? EditorUiState.Success)?.lspAvailable == true) {
+                            Box {
+                                IconButton(onClick = { showLspMenu = true }) {
+                                    Icon(
+                                        FeatherIcons.MoreHorizontal,
+                                        contentDescription = "语言服务"
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = showLspMenu,
+                                    onDismissRequest = { showLspMenu = false }
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text("符号信息") },
+                                        onClick = {
+                                            showLspMenu = false
+                                            editorRef.value?.cursor?.let {
+                                                viewModel.inspectAt(it.leftLine, it.leftColumn + 1)
+                                            }
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("跳转定义") },
+                                        onClick = {
+                                            showLspMenu = false
+                                            editorRef.value?.cursor?.let {
+                                                viewModel.definitionAt(it.leftLine, it.leftColumn + 1)
+                                            }
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("触发补全") },
+                                        onClick = {
+                                            showLspMenu = false
+                                            editorRef.value?.let { editor ->
+                                                editor.requestFocus()
+                                                editor.getComponent(EditorAutoCompletion::class.java)
+                                                    .requireCompletion()
+                                            }
+                                        }
+                                    )
+                                }
                             }
                         }
                         val editable = state is EditorUiState.Success

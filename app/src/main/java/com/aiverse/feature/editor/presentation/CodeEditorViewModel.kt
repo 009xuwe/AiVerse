@@ -144,6 +144,18 @@ class CodeEditorViewModel @Inject constructor(
         }
     }
 
+    /** 菜单「跳转定义」：只要定义位置，不查悬停说明。 */
+    fun definitionAt(line: Int, column: Int) {
+        val session = lspSessionRef.current ?: return
+        if (!session.canDefinition) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val character = (column - 1).coerceAtLeast(0)
+            val definitions = runCatching { session.definition(line, character) }.getOrDefault(emptyList())
+            if (definitions.isEmpty()) return@launch
+            _lspInspect.value = LspInspect(line, column, null, definitions)
+        }
+    }
+
     /** 用户在候选列表里选定 server：记住这次选择，再用它重开会话。 */
     fun selectLspServer(key: String) {
         val path = loadedPath ?: return
