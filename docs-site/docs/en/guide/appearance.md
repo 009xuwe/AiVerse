@@ -15,7 +15,7 @@ Three choices: follow system, fixed dark, fixed light.
 Six presets, each with light and dark modes configured:
 
 -   **HyperOS (default)**: the default color scheme, picking colors in the HyperOS style.
--   **HyperOS Glass** (**since 1.0.3**): keeps the HyperOS colors but makes surfaces like cards and pop-up layers a semi-transparent frosted glass texture; on Android 12+, standalone pop-up layers add real background blur for a richer look. The settings top bar and its "More" menu use the same glass base: the bar records what scrolls behind it, blurs that frame, and lays a translucent tint, a top highlight and a hairline on top; the menu lets the page underneath show through. The blur only exists in the glass preset and costs nothing in other themes.
+-   **HyperOS Glass** (**since 1.0.3**): keeps the HyperOS colors but makes surfaces like cards and pop-up layers a semi-transparent frosted glass texture; on Android 12+, standalone pop-up layers add real background blur for a richer look. The settings top bar uses the same glass base: when a background image is set, the bar draws that image once more behind itself and blurs it, then lays a translucent tint, a top highlight and a hairline on top; with no background image it keeps only the translucent tint. The blur exists only in the glass preset on Android 12+ and costs nothing in other themes.
 -   **Blue**: blue tones.
 -   **Coffee**: warm terracotta + an off-white paper-feel base.
 -   **Graphite**: neutral cool gray with the least color interference.

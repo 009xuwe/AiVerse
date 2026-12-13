@@ -94,13 +94,11 @@ import com.aiverse.core.ui.AppTextField
 import com.aiverse.core.ui.ListSelectionState
 import com.aiverse.core.ui.SelectionToggleAction
 import com.aiverse.core.ui.glassTopBarContainer
-import com.aiverse.core.ui.glassBackdropRecord
 import com.aiverse.core.ui.glassTopBarActive
-import com.aiverse.core.ui.glassTopBarBlur
 import com.aiverse.core.ui.glassTopBarSurface
-import com.aiverse.core.ui.rememberGlassBackdropSample
-import com.aiverse.core.ui.rememberGlassBackdropSource
 import com.aiverse.feature.agent.presentation.component.ChatBackground
+import com.aiverse.feature.agent.presentation.component.GlassBarBackdrop
+import com.aiverse.feature.agent.presentation.component.rememberChatBackgroundBitmap
 import com.aiverse.core.ui.pageEnter
 import com.aiverse.core.ui.pageExit
 import com.aiverse.core.util.LogLevel
@@ -832,10 +830,9 @@ fun SettingsScreen(
         null
     }
     val backdropActive = settingsBackdropPath != null
-    // 玻璃档才录离屏层做真模糊，其他主题一点额外开销都不加。
     val glassChrome = glassTopBarActive()
-    val backdropSource = rememberGlassBackdropSource()
-    val backdropSample = rememberGlassBackdropSample()
+    // 底图只解码一份：页面铺一层、玻璃顶栏再模糊铺一层，两处共用同一张图。
+    val backdropBitmap = rememberChatBackgroundBitmap(settingsBackdropPath)
 
     Box(modifier = Modifier.fillMaxSize()) {
     if (backdropActive) {
@@ -844,7 +841,8 @@ fun SettingsScreen(
             mask = backgroundAlpha,
             mode = backgroundMode,
             portraitHeight = backgroundPortraitHeight,
-            isDarkTheme = darkTheme
+            isDarkTheme = darkTheme,
+            sharedBitmap = backdropBitmap
         )
     }
     CompositionLocalProvider(LocalSettingsBackdropActive provides backdropActive) {
@@ -857,11 +855,19 @@ fun SettingsScreen(
                     .fillMaxHeight()
                     .background(if (backdropActive) Color.Transparent else settingsPageBackground())
             ) {
-                Box(
-                    modifier = Modifier
-                        .glassTopBarBlur(backdropSource, backdropSample, 28.dp, glassChrome)
-                        .glassTopBarSurface()
-                ) {
+                Box {
+                    if (glassChrome) {
+                        GlassBarBackdrop(
+                            backgroundPath = settingsBackdropPath,
+                            bitmap = backdropBitmap,
+                            mask = backgroundAlpha,
+                            mode = backgroundMode,
+                            portraitHeight = backgroundPortraitHeight,
+                            isDarkTheme = darkTheme
+                        )
+                    }
+                    // 玻璃色罩在模糊底图之上、标题之下，只做一层半透明着色和高光。
+                    Box(modifier = Modifier.matchParentSize().glassTopBarSurface())
                     TopAppBar(
                         title = { Text(stringResource(R.string.settings_title)) },
                         colors = TopAppBarDefaults.topAppBarColors(
@@ -1064,7 +1070,19 @@ fun SettingsScreen(
             Scaffold(
         containerColor = if (backdropActive) Color.Transparent else settingsPageBackground(),
         topBar = {
-            if (!pluginDetailOpen) TopAppBar(
+            if (!pluginDetailOpen) Box {
+                if (glassChrome) {
+                    GlassBarBackdrop(
+                        backgroundPath = settingsBackdropPath,
+                        bitmap = backdropBitmap,
+                        mask = backgroundAlpha,
+                        mode = backgroundMode,
+                        portraitHeight = backgroundPortraitHeight,
+                        isDarkTheme = darkTheme
+                    )
+                }
+                Box(modifier = Modifier.matchParentSize().glassTopBarSurface())
+                TopAppBar(
                 title = {
                     Text(
                         text = if (current == SettingsSection.SkillDetail) {
@@ -1089,9 +1107,6 @@ fun SettingsScreen(
                     ),
                     titleContentColor = MaterialTheme.colorScheme.onBackground
                 ),
-                modifier = Modifier
-                    .glassTopBarBlur(backdropSource, backdropSample, 28.dp, glassChrome)
-                    .glassTopBarSurface(),
                 navigationIcon = {
                     // 大屏一级分区页不给返回箭头：左栏菜单随时可切，退出设置的入口在左栏顶部。
                     if (!expanded || parentSection != null) {
@@ -1582,24 +1597,16 @@ fun SettingsScreen(
                     }
                 }
             )
+            }
         }
     ) { padding ->
-        // 玻璃档把顶栏让给内容：首页列表从顶栏下面穿过去，顶栏下面才有东西可模糊。
-        val glassPassUnder = glassChrome && !expanded && current == SettingsSection.Menu
-        val topInset = padding.calculateTopPadding()
-        Box(
-            modifier = (if (glassPassUnder) {
-                Modifier.fillMaxSize()
-            } else {
-                Modifier.fillMaxSize().padding(padding)
-            }).glassBackdropRecord(backdropSource, glassChrome)
-        ) {
+        Box(modifier = Modifier.fillMaxSize().padding(padding)) {
             when (current) {
                 // 大屏菜单已常驻左栏，右栏在没选中分区时给个占位提示
                 SettingsSection.Menu -> if (expanded) {
                     SettingsDetailPlaceholder()
                 } else {
-                    menuBody(if (glassPassUnder) topInset else 0.dp)
+                    menuBody(0.dp)
                 }
                 SettingsSection.General -> GeneralSettingsSection(
                     autoRemoveStaleModels = autoRemoveStaleModels,
