@@ -31,7 +31,8 @@ class LspCompletionLanguage(
         // 词表与文档内标识符先入座，语义候选再补在后面。
         runCatching { base.requireAutoComplete(content, position, publisher, extraArguments) }
         val session = sessionProvider() ?: return
-        if (!session.ready) return
+        // 服务端没声明补全能力时只保留词表，不再发无用请求。
+        if (!session.canComplete) return
         val prefix = runCatching {
             CompletionHelper.computePrefix(content, position, PREFIX_CHECKER)
         }.getOrDefault("")

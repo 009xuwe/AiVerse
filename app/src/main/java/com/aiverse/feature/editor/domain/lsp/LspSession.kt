@@ -91,6 +91,18 @@ class LspSession private constructor(
     /** server 是否声明了 diagnosticProvider：声明了才值得主动拉取。 */
     @Volatile
     private var supportsPullDiagnostics = false
+    private var supportsHover = false
+    private var supportsDefinition = false
+    private var supportsCompletion = false
+
+    /** 悬停说明是否可用；服务端没声明时界面上不必再问。 */
+    val canHover: Boolean get() = ready && supportsHover
+
+    /** 跳转定义是否可用。 */
+    val canDefinition: Boolean get() = ready && supportsDefinition
+
+    /** 补全是否可用。 */
+    val canComplete: Boolean get() = ready && supportsCompletion
 
     /** 诊断回调：server 推送新结果时在读取线程调用，调用方自行切线程。 */
     var diagnosticsListener: ((List<LspDiagnostic>) -> Unit)? = null
@@ -568,6 +580,13 @@ class LspSession private constructor(
         }
     }
 
+    /** LSP 能力字段既可能是 true 也可能是配置对象；false、null 或缺失都表示不支持。 */
+    private fun JsonObject?.support(name: String): Boolean {
+        val value = this?.get(name) ?: return false
+        if (value is JsonNull) return false
+        return if (value is JsonPrimitive && value.isBoolean) value.boolean else true
+    }
+
     private fun handshake(server: PluginLanguageServer): Boolean {
         val params = buildJsonObject {
             put("processId", JsonPrimitive(android.os.Process.myPid()))
@@ -599,7 +618,10 @@ class LspSession private constructor(
             return false
         }
         val capabilities = (response["result"] as? JsonObject)?.get("capabilities") as? JsonObject
-        supportsPullDiagnostics = capabilities?.get("diagnosticProvider") != null
+        supportsPullDiagnostics = capabilities.support("diagnosticProvider")
+        supportsHover = capabilities.support("hoverProvider")
+        supportsDefinition = capabilities.support("definitionProvider")
+        supportsCompletion = capabilities.support("completionProvider")
         runCatching {
             send(buildJsonObject { put("jsonrpc", "2.0"); put("method", "initialized"); put("params", JsonObject(emptyMap())) })
         }.onFailure { return false }

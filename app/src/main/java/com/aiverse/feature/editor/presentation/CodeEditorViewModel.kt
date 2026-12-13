@@ -132,6 +132,8 @@ class CodeEditorViewModel @Inject constructor(
     /** 长按查询：悬停说明 + 定义位置，两次请求都在后台线程，拿不到就返回空结果。 */
     fun inspectAt(line: Int, column: Int) {
         val session = lspSessionRef.current ?: return
+        // 服务端没声明悬停也不支持跳转时不必发请求，省一次往返。
+        if (!session.canHover && !session.canDefinition) return
         viewModelScope.launch(Dispatchers.IO) {
             // 光标列是 1 基，协议是 0 基。
             val character = (column - 1).coerceAtLeast(0)
@@ -145,7 +147,9 @@ class CodeEditorViewModel @Inject constructor(
     /** 用户在候选列表里选定 server：记住这次选择，再用它重开会话。 */
     fun selectLspServer(key: String) {
         val path = loadedPath ?: return
-        context.getSharedPreferences(LSP_PREFS, 0).edit().putString("server:$path", key).apply()
+        // 记下「插件版本 + server key」：插件升级后版本对不上，会重新问一次。
+        context.getSharedPreferences(LSP_PREFS, 0).edit()
+            .putString("server:$path", "${server.pluginVersion}|$key").apply()
         val server = LspPluginCatalog.serversFor(path).firstOrNull { it.key == key } ?: return
         val current = uiState.value as? EditorUiState.Success ?: return
         val text = current.content
@@ -273,9 +277,13 @@ class CodeEditorViewModel @Inject constructor(
                 lspChangeJob?.cancel()
                 val loadGeneration = lspGeneration.incrementAndGet()
                 val lspCandidates = LspPluginCatalog.serversFor(path)
-                val chosenKey = context.getSharedPreferences(LSP_PREFS, 0).getString("server:$path", null)
-                val lspServer = lspCandidates.firstOrNull { it.key == chosenKey }
-                    ?: lspCandidates.singleOrNull()
+                // 记录形如「1.2.0|publisher.plugin:server」；插件升级后版本不符即视为没选过。
+                val savedChoice = context.getSharedPreferences(LSP_PREFS, 0).getString("server:$path", null)
+                val chosenVersion = savedChoice?.substringBefore('|')
+                val chosenKey = savedChoice?.substringAfter('|')
+                val lspServer = lspCandidates.firstOrNull {
+                    it.key == chosenKey && it.pluginVersion == chosenVersion
+                } ?: lspCandidates.singleOrNull()
                 val loadedText = bytes.toString(Charsets.UTF_8)
                 // 内置语法优先；宿主没内置的语言（如 Vue）由插件声明的语法补位。
                 val scope = TextMateSetup.scopeNameFor(path)
