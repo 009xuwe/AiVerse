@@ -194,11 +194,12 @@ android {
 
     // 镜像签名密钥编进 libaiverse_secret.so：CMake 从构建期生成的字节数组读取，
     // 运行期由 GhProxy 通过 JNI 取出。没有配置时密钥为空 → 请求直连（本地构建、fork PR）。
+    // 注意：Kotlin DSL 的 Cmake 只暴露 path / version / buildStagingDirectory，没有 arguments
+    // （带 arguments 的 CmakeFlags 是 Groovy 老接口），所以头文件目录由 CMakeLists 自己按
+    // app/src/main/cpp/../../../build/generated/ghproxy 推出来，这里只声明脚本位置。
     externalNativeBuild {
         cmake {
             path = file("src/main/cpp/CMakeLists.txt")
-            // arguments 是只读列表属性，不是函数：直接 add 即可。
-            arguments.add("-DGH_PROXY_INC_DIR=${ghProxySecretIncDir.absolutePath}")
         }
     }
 
