@@ -47,6 +47,8 @@ object GhProxy {
         val signature = Base64.getEncoder().encodeToString(sha256(payload.toByteArray()))
         return mapOf(
             "X-AppId" to APP_ID,
+            // 版本号随请求发出：服务端据此挑选验签用的密钥，也用于版本白名单。
+            "X-App-Version" to BuildConfig.VERSION_CODE.toString(),
             "X-Timestamp" to timestamp,
             "X-Signature" to signature
         )
