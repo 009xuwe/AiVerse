@@ -1070,7 +1070,8 @@ fun AppNavigation(
                 // 追加进当前会话输入框；本机文件夹等不可引用条目跳过（#330），容器系统绝对路径保留（#338）。
                 val text = paths.mapNotNull { WorkspacePathMapper.toChatReference(it) }
                     .joinToString(" ") { "@$it" }.let { if (it.isEmpty()) "" else "$it " }
-                if (text.isNotEmpty()) agentViewModel.appendInputDraft(text)
+                // 聊天页在前台时插到输入框光标/选区处，不在前台退回末尾追加（#641）。
+                if (text.isNotEmpty()) agentViewModel.insertInputDraft(text)
                 if (modalDrawerOpen) scope.launch { drawerState.close() }
             },
             onExportEntries = { paths, uri ->
