@@ -175,6 +175,9 @@ val ghProxySecretIncDir = layout.buildDirectory.dir("generated/ghproxy").get().a
 
 val writeGhProxySecretInc = tasks.register("writeGhProxySecretInc") {
     val secret = ghProxySecret
+    // 掩码也先取成局部值：doLast 里直接引用脚本级属性会捕获 Gradle 脚本对象，
+    // 配置缓存无法序列化，任务执行时该引用即为 null。
+    val mask = ghProxySecretMask
     val out = File(ghProxySecretIncDir, "secret_bytes.inc")
     // 只把哈希当输入，密钥本身不进 task 快照与构建缓存元数据。
     inputs.property("secretFingerprint", secret.hashCode())
@@ -182,7 +185,7 @@ val writeGhProxySecretInc = tasks.register("writeGhProxySecretInc") {
     doLast {
         out.parentFile.mkdirs()
         val bytes = secret.toByteArray(Charsets.UTF_8)
-            .map { (it.toInt() xor ghProxySecretMask) and 0xFF }
+            .map { (it.toInt() xor mask) and 0xFF }
             .map { "0x%02x".format(it) } + "0x00"
         out.writeText(bytes.joinToString(",\n", postfix = "\n"))
     }
