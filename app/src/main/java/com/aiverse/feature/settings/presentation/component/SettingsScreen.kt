@@ -834,8 +834,10 @@ fun SettingsScreen(
     }
     val backdropActive = settingsBackdropPath != null
     val glassChrome = glassTopBarActive()
+    // 玻璃顶栏要真有东西可糊：设置页背景关着时也退到聊天页壁纸，只铺在顶栏这一条里，不动整页观感。
+    val barBackdropPath = settingsBackdropPath ?: if (glassChrome) backgroundImagePath else null
     // 底图只解码一份：页面铺一层、玻璃顶栏再模糊铺一层，两处共用同一张图。
-    val backdropBitmap = rememberChatBackgroundBitmap(settingsBackdropPath)
+    val backdropBitmap = rememberChatBackgroundBitmap(barBackdropPath)
 
     Box(modifier = Modifier.fillMaxSize()) {
     if (backdropActive) {
@@ -861,7 +863,7 @@ fun SettingsScreen(
                 Box {
                     if (glassChrome) {
                         GlassBarBackdrop(
-                            backgroundPath = settingsBackdropPath,
+                            backgroundPath = barBackdropPath,
                             bitmap = backdropBitmap,
                             mask = backgroundAlpha,
                             mode = backgroundMode,
@@ -1076,7 +1078,7 @@ fun SettingsScreen(
             if (!pluginDetailOpen) Box {
                 if (glassChrome) {
                     GlassBarBackdrop(
-                        backgroundPath = settingsBackdropPath,
+                        backgroundPath = barBackdropPath,
                         bitmap = backdropBitmap,
                         mask = backgroundAlpha,
                         mode = backgroundMode,

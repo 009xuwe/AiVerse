@@ -31,7 +31,7 @@ fun Modifier.glassTopBarSurface(): Modifier {
     val lightBackground = MaterialTheme.colorScheme.background.luminance() > 0.5f
     // 卡片用的 surfaceGlass 不透明度接近 0.85，直接铺在顶栏上会把模糊完全盖住。
     val surface = MaterialTheme.semanticColors.surfaceGlass.copy(
-        alpha = if (lightBackground) 0.42f else 0.5f
+        alpha = if (lightBackground) 0.30f else 0.44f
     )
     val hairline = MaterialTheme.semanticColors.surfaceGlassBorder
     val highlight = if (lightBackground) {
