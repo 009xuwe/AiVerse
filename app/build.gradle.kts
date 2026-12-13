@@ -161,23 +161,29 @@ androidComponents {
     }
 }
 
-// 自建镜像 gh.qlyyz.xyz 的签名密钥：构建期把十六进制串转成字节数组写进 build 目录，
+// 自建镜像 gh.qlyyz.xyz 的签名密钥：构建期把密钥文本逐字节异或后写进 build 目录，
 // 由 CMake 编进 libaiverse_secret.so（见 src/main/cpp），dex / resources / BuildConfig 里都不留痕迹。
-// 没配置时编入单个 0x00，运行期取出来是空串，请求自动退回直连。
-val ghProxySecretHex = (System.getenv("GH_PROXY_SECRET")
+// 没配置时只写一个 0x00 当结束标记，运行期解出来是空串，请求自动退回直连。
+// 注意密钥可能是任意字符（不一定是十六进制），所以必须按 UTF-8 存原文再异或，
+// 不能把两字符当十六进制解码，也不能让 JNI 按 UTF-8 直接构造字符串——否则会触发
+// "input is not valid Modified UTF-8" 的 JNI abort。
+val ghProxySecretMask = 0x5A
+val ghProxySecret = (System.getenv("GH_PROXY_SECRET")
     ?: project.findProperty("ghProxySecret") as String?).orEmpty()
 
 val ghProxySecretIncDir = layout.buildDirectory.dir("generated/ghproxy").get().asFile
 
 val writeGhProxySecretInc = tasks.register("writeGhProxySecretInc") {
-    val hex = ghProxySecretHex
+    val secret = ghProxySecret
     val out = File(ghProxySecretIncDir, "secret_bytes.inc")
     // 只把哈希当输入，密钥本身不进 task 快照与构建缓存元数据。
-    inputs.property("secretFingerprint", hex.hashCode())
+    inputs.property("secretFingerprint", secret.hashCode())
     outputs.file(out)
     doLast {
         out.parentFile.mkdirs()
-        val bytes = if (hex.isBlank()) listOf("0x00") else hex.chunked(2).map { "0x$it" } + "0x00"
+        val bytes = secret.toByteArray(Charsets.UTF_8)
+            .map { (it.toInt() xor ghProxySecretMask) and 0xFF }
+            .map { "0x%02x".format(it) } + "0x00"
         out.writeText(bytes.joinToString(",\n", postfix = "\n"))
     }
 }

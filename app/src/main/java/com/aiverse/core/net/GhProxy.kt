@@ -22,14 +22,29 @@ object GhProxy {
 
     private val EMPTY_BODY_DIGEST: String = sha256Hex(ByteArray(0))
 
+    /** 与 Gradle 的 writeGhProxySecretInc 保持一致：so 里的字节用它异或过。 */
+    private const val SECRET_MASK = 0x5A
+
     /**
      * 密钥只存在于 libaiverse_secret.so，通过 JNI 取一次就缓存，Java 层不落常量。
+     * so 里存的是「密钥文本 UTF-8 字节逐字节异或 0x5A」，末尾带一个 0x00，
+     * 所以必须自己解码：密钥可能是任意字符，不能当 UTF-8 字符串直接取。
      * 加载失败（ABI 不匹配、被系统拦截、debug 包没编 so）按未配置处理，请求走直连。
      */
     private val secret: String by lazy {
         runCatching {
             System.loadLibrary("aiverse_secret")
-            nativeSecret()
+            val raw = nativeSecret()
+            if (raw.size <= 1) {
+                ""
+            } else {
+                String(
+                    ByteArray(raw.size - 1) { index ->
+                        (raw[index].toInt() xor SECRET_MASK).toByte()
+                    },
+                    Charsets.UTF_8,
+                )
+            }
         }.getOrDefault("")
     }
 
@@ -82,7 +97,7 @@ object GhProxy {
         }
     }
 
-    private external fun nativeSecret(): String
+    private external fun nativeSecret(): ByteArray
 
     private fun sha256(bytes: ByteArray): ByteArray =
         MessageDigest.getInstance("SHA-256").digest(bytes)
