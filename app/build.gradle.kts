@@ -161,6 +161,27 @@ androidComponents {
     }
 }
 
+// 自建镜像 gh.qlyyz.xyz 的签名密钥：构建期把十六进制串转成字节数组写进 build 目录，
+// 由 CMake 编进 libaiverse_secret.so（见 src/main/cpp），dex / resources / BuildConfig 里都不留痕迹。
+// 没配置时编入单个 0x00，运行期取出来是空串，请求自动退回直连。
+val ghProxySecretHex = (System.getenv("GH_PROXY_SECRET")
+    ?: project.findProperty("ghProxySecret") as String?).orEmpty()
+
+val ghProxySecretIncDir = layout.buildDirectory.dir("generated/ghproxy").get().asFile
+
+val writeGhProxySecretInc = tasks.register("writeGhProxySecretInc") {
+    val hex = ghProxySecretHex
+    val out = File(ghProxySecretIncDir, "secret_bytes.inc")
+    // 只把哈希当输入，密钥本身不进 task 快照与构建缓存元数据。
+    inputs.property("secretFingerprint", hex.hashCode())
+    outputs.file(out)
+    doLast {
+        out.parentFile.mkdirs()
+        val bytes = if (hex.isBlank()) listOf("0x00") else hex.chunked(2).map { "0x$it" } + "0x00"
+        out.writeText(bytes.joinToString(",\n", postfix = "\n"))
+    }
+}
+
 android {
     namespace = "com.aiverse"
     compileSdk = 36
@@ -168,6 +189,8 @@ android {
     // `\universalDebug` 被 javac 当成 Unicode 转义，报“非法的 Unicode 转义”（仅 universal flavor 会踩到）。
     // 官方在 35.0.1 修复（issuetracker.google.com/issues/354735915），保持与 AGP 8.9 默认值同一版本线。
     buildToolsVersion = "35.0.1"
+    // native 密钥库要编 so：固定 NDK 版本，避免本地/CI 各用一套工具链导致产物不一致。
+    ndkVersion = "27.0.12077973"
 
     signingConfigs {
         create("release") {
@@ -203,13 +226,14 @@ android {
         buildConfigField("String[]", "SIG_MD5_SEGMENTS", "{" + (sigSegs?.first ?: emptyList()).joinToString(",") { "\"$it\"" } + "}")
         buildConfigField("String[]", "SIG_SHA256_SEGMENTS", "{" + (sigSegs?.second ?: emptyList()).joinToString(",") { "\"$it\"" } + "}")
 
-        // 自建镜像 gh.qlyyz.xyz 的签名密钥：不在仓库里落明文，构建期注入。
-        // CI 从 Secrets 传 GH_PROXY_SECRET 环境变量；本地可用 -PghProxySecret=xxx 或同名环境变量。
-        // 两个都没有时注入空串，运行期 [com.aiverse.core.net.GhProxy.enabled] 为 false，
-        // 所有走镜像的请求自动退回直连（本地构建、fork PR 不会被 401 卡住）。
-        val ghProxySecret = (System.getenv("GH_PROXY_SECRET")
-            ?: project.findProperty("ghProxySecret") as String?).orEmpty()
-        buildConfigField("String", "GH_PROXY_SECRET", "\"$ghProxySecret\"")
+        // 镜像签名密钥编进 libaiverse_secret.so：CMake 从构建期生成的字节数组读取，
+        // 运行期由 GhProxy 通过 JNI 取出。没有配置时密钥为空 → 请求直连（本地构建、fork PR）。
+        externalNativeBuild {
+            cmake {
+                path = file("src/main/cpp/CMakeLists.txt")
+                arguments("-DGH_PROXY_INC_DIR=${ghProxySecretIncDir.absolutePath}")
+            }
+        }
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -567,4 +591,5 @@ tasks.register<Exec>("checkMigrations") {
     workingDir(rootProject.projectDir)
 }
 
-
+// CMake 配置阶段要读构建期生成的密钥字节数组，先把生成任务挂到所有 CMake 任务前面。
+tasks.matching { it.name.contains("CMake") }.configureEach { dependsOn(writeGhProxySecretInc) }

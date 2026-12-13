@@ -22,8 +22,19 @@ object GhProxy {
 
     private val EMPTY_BODY_DIGEST: String = sha256Hex(ByteArray(0))
 
+    /**
+     * 密钥只存在于 libaiverse_secret.so，通过 JNI 取一次就缓存，Java 层不落常量。
+     * 加载失败（ABI 不匹配、被系统拦截、debug 包没编 so）按未配置处理，请求走直连。
+     */
+    private val secret: String by lazy {
+        runCatching {
+            System.loadLibrary("aiverse_secret")
+            nativeSecret()
+        }.getOrDefault("")
+    }
+
     /** 未配置时跳过，请求走直连。 */
-    val enabled: Boolean get() = BuildConfig.GH_PROXY_SECRET.isNotBlank()
+    val enabled: Boolean get() = secret.isNotBlank()
 
     /**
      * 把 GitHub 原始地址改写成镜像地址。已是镜像地址、非 http(s)、或未配置时原样返回。
@@ -42,8 +53,7 @@ object GhProxy {
         nowSeconds: Long = System.currentTimeMillis() / 1000
     ): Map<String, String> {
         val timestamp = nowSeconds.toString()
-        val payload = APP_ID + timestamp + method.uppercase() + encodedPath + EMPTY_BODY_DIGEST +
-            BuildConfig.GH_PROXY_SECRET
+        val payload = APP_ID + timestamp + method.uppercase() + encodedPath + EMPTY_BODY_DIGEST + secret
         val signature = Base64.getEncoder().encodeToString(sha256(payload.toByteArray()))
         return mapOf(
             "X-AppId" to APP_ID,
@@ -71,6 +81,8 @@ object GhProxy {
             chain.proceed(builder.build())
         }
     }
+
+    private external fun nativeSecret(): String
 
     private fun sha256(bytes: ByteArray): ByteArray =
         MessageDigest.getInstance("SHA-256").digest(bytes)
