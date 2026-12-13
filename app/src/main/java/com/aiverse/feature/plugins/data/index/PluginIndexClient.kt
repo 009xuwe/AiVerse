@@ -575,8 +575,6 @@ class PluginIndexClient @Inject constructor(
             } else {
                 null
             }
-            // 完整响应落到文件日志，便于在设备上核对接口到底回了什么。
-            logRepoStatsResponse(plugin, info, releases, cached, published)
             val stars = info?.stargazersCount ?: cached?.stars ?: published?.stars
             val downloads = releases?.let { sumPluginDownloads(plugin.id, it) }
                 ?: cached?.downloads ?: published?.downloads
@@ -613,51 +611,6 @@ class PluginIndexClient @Inject constructor(
             }
             stats
         }
-    }
-
-    /**
-     * 把这次指标请求的原始返回写进文件日志：星标、每条 Release 的 tag/标题/时间/assets 与正文。
-     * 只在失败排查时需要，正常路径下也一并记录，方便用户在设备上看完整结果。
-     */
-    private fun logRepoStatsResponse(
-        plugin: PluginIndexPlugin,
-        info: GitHubRepo?,
-        releases: List<GitHubRelease>?,
-        cached: PluginRepoStats?,
-        published: PluginStoreMetrics?
-    ) {
-        val builder = StringBuilder()
-        builder.append("插件 ").append(plugin.id).append(" 仓库 ").append(plugin.repository).append('\n')
-        builder.append("星标返回: ").append(info?.stargazersCount ?: "失败").append('\n')
-        builder.append("缓存星标: ").append(cached?.stars ?: "-")
-            .append(" 缓存下载量: ").append(cached?.downloads ?: "-").append('\n')
-        builder.append("索引兜底: 星标=").append(published?.stars ?: "-")
-            .append(" 下载量=").append(published?.downloads ?: "-").append('\n')
-        builder.append("索引兜底日志: ")
-            .append(published?.latestRelease?.tag?.takeIf { it.isNotBlank() } ?: "无").append('\n')
-        if (releases == null) {
-            builder.append("发布列表返回: 失败\n")
-        } else {
-            builder.append("发布列表返回: ").append(releases.size).append(" 条\n")
-            releases.forEachIndexed { index, release ->
-                builder.append("  [").append(index).append("] ").append(release.tagName)
-                    .append(" name=").append(release.name)
-                    .append(" publishedAt=").append(release.publishedAt ?: "-")
-                    .append(" draft=").append(release.draft)
-                    .append(" prerelease=").append(release.prerelease)
-                    .append(" assets=").append(
-                        release.assets.joinToString(",") { "${it.name}(${it.downloadCount}/${it.size})" }
-                    )
-                    .append('\n')
-                release.body.lineSequence().forEach { line ->
-                    builder.append("    | ").append(line).append('\n')
-                }
-            }
-        }
-        builder.append("累计下载量: ").append(
-            releases?.let { sumPluginDownloads(plugin.id, it) } ?: "未算出"
-        )
-        FileLogger.i(TAG, builder.toString())
     }
 
     /**
