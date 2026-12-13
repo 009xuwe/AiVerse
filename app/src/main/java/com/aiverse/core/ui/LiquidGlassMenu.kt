@@ -1,5 +1,8 @@
 package com.aiverse.core.ui
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import androidx.compose.animation.core.Animatable
@@ -41,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
 import kotlin.math.roundToInt
 
 /**
@@ -102,6 +106,7 @@ fun LiquidGlassDropdownMenu(
     ) {
         // 悬浮窗本身透明、去暗角，再申请系统跨窗口模糊（和 AdaptiveModalBottomSheet 同口径）。
         val dialogWindow = (LocalView.current.parent as? DialogWindowProvider)?.window
+        val view = LocalView.current
         SideEffect {
             val window = dialogWindow ?: return@SideEffect
             window.setDimAmount(0f)
@@ -109,6 +114,15 @@ fun LiquidGlassDropdownMenu(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 window.setBackgroundBlurRadius(56)
             }
+            // 弹层是独立窗口，系统栏图标明暗不会自动跟随 Activity；不显式对齐就会「一点开图标变白」。
+            val activity = view.context.findActivity()
+            val activityLight = activity?.let {
+                WindowCompat.getInsetsController(it.window, it.window.decorView)
+                    .isAppearanceLightStatusBars
+            } ?: false
+            val controller = WindowCompat.getInsetsController(window, window.decorView)
+            controller.isAppearanceLightStatusBars = activityLight
+            controller.isAppearanceLightNavigationBars = activityLight
         }
 
         val density = LocalDensity.current
@@ -161,4 +175,13 @@ fun LiquidGlassDropdownMenu(
             }
         }
     }
+}
+
+private fun Context.findActivity(): Activity? {
+    var context: Context = this
+    while (context is ContextWrapper) {
+        if (context is Activity) return context
+        context = context.baseContext
+    }
+    return null
 }

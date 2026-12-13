@@ -74,14 +74,16 @@ fun Modifier.liquidGlassSurface(shape: Shape): Modifier {
     if (!LocalSurfaceGlassStyle.current) return this
     val light = MaterialTheme.colorScheme.background.luminance() > 0.5f
     val tint = MaterialTheme.semanticColors.surfaceGlass
-    val base = if (light) Color.White else Color(0xFF0A111C)
-    val gloss = if (light) 0.46f else 0.22f
+    val base = if (light) Color(0xFFF6F7F9) else Color(0xFF0A111C)
+    // 玻璃档菜单现在有系统级背景模糊垫底，靠「磨砂」而不是「白得发亮」出效果：
+    // 高光压到很淡，底色给足，像一层磨砂胶片而不是一张透明的白纸。
+    val gloss = if (light) 0.16f else 0.10f
     val rim = if (light) Color.White.copy(alpha = 0.88f) else Color.White.copy(alpha = 0.34f)
     return this.clip(shape).drawBehind {
         // 透底：冷色底 + 玻璃色叠两层，总不透明度约一半，身后的界面能透出来。
-        // 背后已经有系统级模糊了，白色只留薄薄一层；再厚就会糊成一块奶白。
-        drawRect(base.copy(alpha = if (light) 0.16f else 0.28f))
-        drawRect(tint.copy(alpha = if (light) 0.24f else 0.34f))
+        // 背后已经有系统级模糊了，这里给磨砂底（不透明一点），确保不出现「白色透明」的观感。
+        drawRect(base.copy(alpha = if (light) 0.46f else 0.52f))
+        drawRect(tint.copy(alpha = if (light) 0.24f else 0.28f))
         // 镜面高光：从左上角斜着扫下来，越往下越淡。
         drawRect(
             Brush.linearGradient(

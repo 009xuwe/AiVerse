@@ -12,6 +12,8 @@ import androidx.compose.animation.ContentTransform
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.border
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -55,8 +57,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import com.aiverse.core.theme.LocalSurfaceGlassStyle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -886,12 +890,7 @@ fun SettingsScreen(
                             titleContentColor = MaterialTheme.colorScheme.onBackground
                         ),
                         navigationIcon = {
-                            IconButton(onClick = onNavigateBack) {
-                                Icon(
-                                    FeatherIcons.ArrowLeft,
-                                    contentDescription = stringResource(R.string.common_back)
-                                )
-                            }
+                            GlassBackIconButton(onClick = onNavigateBack)
                         }
                     )
                 }
@@ -1115,12 +1114,10 @@ fun SettingsScreen(
                 navigationIcon = {
                     // 大屏一级分区页不给返回箭头：左栏菜单随时可切，退出设置的入口在左栏顶部。
                     if (!expanded || parentSection != null) {
-                        IconButton(onClick = {
+                        GlassBackIconButton(onClick = {
                             val parent = parentSection
                             if (parent != null) section = parent else onNavigateBack()
-                        }) {
-                            Icon(FeatherIcons.ArrowLeft, contentDescription = stringResource(R.string.common_back))
-                        }
+                        })
                     }
                 },
                 actions = {
@@ -3197,4 +3194,33 @@ private fun SkillImportError.messageRes(): Int = when (this) {
     SkillImportError.INVALID_URL -> R.string.skills_import_error_invalid_url
     SkillImportError.NETWORK_ERROR -> R.string.skills_import_error_network
     SkillImportError.IO_FAILED -> R.string.skills_import_error_io
+}
+
+/** 顶栏返回键：玻璃档做成 iOS/ETA 那种圆形毛玻璃按钮，其它档沿用原来的无底色图标按钮。 */
+@Composable
+private fun GlassBackIconButton(onClick: () -> Unit) {
+    val desc = stringResource(R.string.common_back)
+    if (!LocalSurfaceGlassStyle.current) {
+        IconButton(onClick = onClick) {
+            Icon(FeatherIcons.ArrowLeft, contentDescription = desc)
+        }
+        return
+    }
+    Box(
+        modifier = Modifier
+            .padding(start = 6.dp)
+            .size(38.dp)
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.20f))
+            .border(1.dp, Color.White.copy(alpha = 0.32f), CircleShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            FeatherIcons.ArrowLeft,
+            contentDescription = desc,
+            tint = MaterialTheme.colorScheme.onBackground,
+            modifier = Modifier.size(19.dp)
+        )
+    }
 }
