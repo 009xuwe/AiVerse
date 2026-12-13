@@ -52,7 +52,7 @@ private val LocalMenuItemLeadingSlot = staticCompositionLocalOf { true }
  * 菜单项最小行高覆盖值。M3 浮层容器的上下留白是内部固定常量，调用方只能从项这一层收紧；
  * 项内边距本身受 48dp 触控目标兜底，收紧视觉靠覆盖行高，null 时保持原口径。
  */
-private val LocalMenuItemMinHeight = staticCompositionLocalOf<Dp?> { null }
+internal val LocalMenuItemMinHeight = staticCompositionLocalOf<Dp?> { null }
 
 /**
  * 项目统一的下拉菜单容器：包装 M3 [DropdownMenu]，只注入形状、底色、阴影与描边。

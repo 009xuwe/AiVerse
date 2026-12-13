@@ -79,8 +79,9 @@ fun Modifier.liquidGlassSurface(shape: Shape): Modifier {
     val rim = if (light) Color.White.copy(alpha = 0.88f) else Color.White.copy(alpha = 0.34f)
     return this.clip(shape).drawBehind {
         // 透底：冷色底 + 玻璃色叠两层，总不透明度约一半，身后的界面能透出来。
-        drawRect(base.copy(alpha = if (light) 0.34f else 0.36f))
-        drawRect(tint.copy(alpha = 0.38f))
+        // 背后已经有系统级模糊了，白色只留薄薄一层；再厚就会糊成一块奶白。
+        drawRect(base.copy(alpha = if (light) 0.16f else 0.28f))
+        drawRect(tint.copy(alpha = if (light) 0.24f else 0.34f))
         // 镜面高光：从左上角斜着扫下来，越往下越淡。
         drawRect(
             Brush.linearGradient(
