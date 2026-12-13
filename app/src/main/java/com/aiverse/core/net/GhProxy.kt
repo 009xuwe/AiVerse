@@ -1,6 +1,7 @@
 package com.aiverse.core.net
 
 import com.aiverse.BuildConfig
+import com.aiverse.core.util.FileLogger
 import java.security.MessageDigest
 import java.util.Base64
 import okhttp3.Interceptor
@@ -18,6 +19,8 @@ object GhProxy {
     /** 镜像主机名。地址改写以它为准，用户手填带/不带尾斜杠均能命中。 */
     const val HOST = "gh.qlyyz.xyz"
 
+    private const val TAG = "GhProxy"
+
     private const val APP_ID = "AiVerse"
 
     private val EMPTY_BODY_DIGEST: String = sha256Hex(ByteArray(0))
@@ -32,7 +35,7 @@ object GhProxy {
      * 加载失败（ABI 不匹配、被系统拦截、debug 包没编 so）按未配置处理，请求走直连。
      */
     private val secret: String by lazy {
-        runCatching {
+        val value = runCatching {
             System.loadLibrary("aiverse_secret")
             val raw = nativeSecret()
             if (raw.size <= 1) {
@@ -46,6 +49,14 @@ object GhProxy {
                 )
             }
         }.getOrDefault("")
+        // 诊断用：首次联网前能一眼看出密钥是注入了还是空的，避免把「直连」当「镜像失败」。
+        // 这里只写状态，绝不写密钥内容，连长度也不写：日志会落盘到能直接翻看的目录。
+        FileLogger.i(
+            TAG,
+            if (value.isBlank()) "镜像密钥未注入：GitHub 请求将直连，镜像域名不可用"
+            else "镜像密钥已注入：命中 ${HOST} 的请求会带签名头",
+        )
+        value
     }
 
     /** 未配置时跳过，请求走直连。 */
@@ -86,7 +97,9 @@ object GhProxy {
      */
     val networkInterceptor: Interceptor = Interceptor { chain ->
         val request = chain.request()
-        if (!enabled || request.url.host != HOST) {
+        val viaMirror = enabled && request.url.host == HOST
+        val startedAt = System.currentTimeMillis()
+        val response = if (!viaMirror) {
             chain.proceed(request)
         } else {
             val builder = request.newBuilder()
@@ -95,6 +108,13 @@ object GhProxy {
             }
             chain.proceed(builder.build())
         }
+        // 逐跳记录实际走的通道：镜像 / 直连，以及这一跳的状态码与耗时。
+        FileLogger.i(
+            TAG,
+            "网络 ${if (viaMirror) "镜像" else "直连"} ${request.url.host}${request.url.encodedPath}" +
+                " → ${response.code} ${System.currentTimeMillis() - startedAt}ms",
+        )
+        response
     }
 
     private external fun nativeSecret(): ByteArray

@@ -334,11 +334,16 @@ class PluginIndexClient @Inject constructor(
         // 镜像只代理 GitHub 托管的地址：自建来源（任意域名）原样直连，避免无意义的一次 403。
         if (!isGitHubHosted(url)) return listOf(url)
         val mirror = storeSettingsRepository.downloadMirror.first()
-        val prefix = PluginStoreSettingsRepository.mirrorPrefix(mirror) ?: return listOf(url)
-        // 自建镜像对 raw/api/Release 校验签名：没注入密钥（本地构建、fork PR）时直接跳过一次注定 401 的请求。
-        if (prefix.contains(com.aiverse.core.net.GhProxy.HOST) && !com.aiverse.core.net.GhProxy.enabled) {
+        val prefix = PluginStoreSettingsRepository.mirrorPrefix(mirror) ?: run {
+            FileLogger.i(TAG, "通道=直连（未配置镜像）: $url")
             return listOf(url)
         }
+        // 自建镜像对 raw/api/Release 校验签名：没注入密钥（本地构建、fork PR）时直接跳过一次注定 401 的请求。
+        if (prefix.contains(com.aiverse.core.net.GhProxy.HOST) && !com.aiverse.core.net.GhProxy.enabled) {
+            FileLogger.w(TAG, "通道=直连（镜像密钥未注入，跳过 $prefix）: $url")
+            return listOf(url)
+        }
+        FileLogger.i(TAG, "通道=镜像优先（失败再直连）: $prefix/$url")
         return listOf("$prefix/$url", url)
     }
 
