@@ -24,6 +24,7 @@ import com.aiverse.core.ui.AdaptiveModalBottomSheet
 import com.aiverse.core.ui.SegmentedTabs
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -80,6 +81,11 @@ internal fun decodeBackgroundBitmap(path: String, maxWidth: Int, maxHeight: Int)
  * @param onModeChange 模式切换回调。
  * @param onPortraitHeightChange 立绘高度变化回调。
  * @param onRemove 移除背景回调。
+ * @param settingsImagePath 设置页专用背景图路径，null 表示沿用聊天页那张。
+ * @param settingsEnabled 设置页是否铺背景图。
+ * @param onToggleSettingsEnabled 设置页背景开关回调。
+ * @param onPickSettingsImage 选定设置页专用图片后回调。
+ * @param onRemoveSettingsImage 移除设置页专用图片回调。
  * @param onDismiss 关闭弹窗。
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -95,6 +101,11 @@ internal fun BackgroundImageSheet(
     onModeChange: (BackgroundMode) -> Unit,
     onPortraitHeightChange: (Float) -> Unit,
     onRemove: () -> Unit,
+    settingsImagePath: String?,
+    settingsEnabled: Boolean,
+    onToggleSettingsEnabled: (Boolean) -> Unit,
+    onPickSettingsImage: (Uri) -> Unit,
+    onRemoveSettingsImage: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState()
@@ -102,6 +113,9 @@ internal fun BackgroundImageSheet(
     val imagePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
     ) { uri -> if (uri != null) onPickImage(uri) }
+    val settingsImagePicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri -> if (uri != null) onPickSettingsImage(uri) }
     val backgroundColor = MaterialTheme.colorScheme.background
 
     // 缩略图预览：按屏幕宽度采样，避免大图全量解码
@@ -221,6 +235,75 @@ internal fun BackgroundImageSheet(
                     Text(stringResource(R.string.settings_background_image_remove))
                 }
             }
+
+            // ── 设置页 ──：开关默认关，老用户只设置、不生效的观感保持不变。
+            Text(
+                text = stringResource(R.string.settings_background_pages),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = Spacing.lg, bottom = Spacing.sm)
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.settings_background_in_settings),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_background_in_settings_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = settingsEnabled,
+                    onCheckedChange = onToggleSettingsEnabled,
+                    enabled = imagePath != null || settingsImagePath != null
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = Spacing.md),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.md)
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        settingsImagePicker.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(
+                        stringResource(
+                            if (settingsImagePath == null) {
+                                R.string.settings_background_settings_pick
+                            } else {
+                                R.string.settings_background_settings_replace
+                            }
+                        )
+                    )
+                }
+                if (settingsImagePath != null) {
+                    OutlinedButton(
+                        onClick = onRemoveSettingsImage,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(stringResource(R.string.settings_background_settings_remove))
+                    }
+                }
+            }
+            Text(
+                text = stringResource(R.string.settings_background_settings_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = Spacing.sm)
+            )
         }
     }
 }

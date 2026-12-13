@@ -855,6 +855,13 @@
     <string name="settings_background_mode_cover_fit">完整显示</string>
     <string name="settings_background_mode_portrait">底部立绘</string>
     <string name="settings_background_portrait_height">立绘高度</string>
+    <string name="settings_background_pages">设置页</string>
+    <string name="settings_background_in_settings">在设置页也显示背景</string>
+    <string name="settings_background_in_settings_desc">开启后所有设置页铺底图，默认关闭</string>
+    <string name="settings_background_settings_pick">设置页专用图片</string>
+    <string name="settings_background_settings_replace">更换专用图片</string>
+    <string name="settings_background_settings_remove">移除专用图片</string>
+    <string name="settings_background_settings_hint">未设置专用图片时，设置页沿用上方那张</string>
     <string name="provider_cache_anthropic_title">Anthropic 缓存断点</string>
     <string name="provider_cache_anthropic_subtitle">为 system/工具/消息前缀打显式缓存断点，降低重复输入成本</string>
     <string name="provider_cache_openai_chat_title">OpenAI 兼容缓存键</string>

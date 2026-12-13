@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -52,6 +53,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalConfiguration
@@ -106,6 +109,7 @@ import com.aiverse.feature.settings.domain.model.WelcomeIconKind
 import com.aiverse.feature.settings.presentation.component.ModelLogoIcon
 import com.aiverse.feature.settings.presentation.component.welcomeEntryVectorIcon
 import com.aiverse.core.ui.AppDropdownMenu
+import com.aiverse.core.ui.LiquidGlassDropdownMenu
 import com.aiverse.core.ui.AppMenuDivider
 import com.aiverse.core.ui.AppMenuItem
 import com.aiverse.core.ui.expandEnter
@@ -473,7 +477,56 @@ private fun HeaderOverflowMenu(
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
     val t = LocalUIDensityTokens.current
-    Box {
+    // 玻璃档走独立悬浮窗，才能对背后整屏内容做系统级模糊；锚点用「···」按钮在窗口里的实际位置。
+    val glassStyle = LocalSurfaceGlassStyle.current
+    var anchorBounds by remember { mutableStateOf(Rect.Zero) }
+    val items: @Composable ColumnScope.() -> Unit = {
+        AppMenuItem(
+            label = stringResource(R.string.chat_new_session),
+            icon = FeatherIcons.Plus,
+            onClick = {
+                menuExpanded = false
+                onNewChat()
+            }
+        )
+        AppMenuItem(
+            label = stringResource(R.string.chat_message_navigation),
+            icon = FeatherIcons.MessageCircle,
+            onClick = {
+                menuExpanded = false
+                onOpenMessageTimeline()
+            }
+        )
+        AppMenuItem(
+            label = stringResource(R.string.chat_open_git),
+            icon = FeatherIcons.GitBranch,
+            onClick = {
+                menuExpanded = false
+                onNavigateToGit()
+            }
+        )
+        AppMenuItem(
+            label = stringResource(R.string.chat_open_terminal),
+            icon = FeatherIcons.Terminal,
+            onClick = {
+                menuExpanded = false
+                onNavigateToTerminal()
+            }
+        )
+        if (pluginEntries.isNotEmpty()) {
+            AppMenuDivider()
+            PluginChatHeaderMenuItems(
+                entries = pluginEntries,
+                languageTag = pluginLanguageTag,
+                onOpenPage = onOpenPluginPage,
+                onRunAction = onRunPluginAction,
+                onDismiss = { menuExpanded = false }
+            )
+        }
+    }
+    Box(
+        modifier = Modifier.onGloballyPositioned { anchorBounds = it.boundsInWindow() }
+    ) {
         CompactHeaderIconButton(
             icon = FeatherIcons.MoreHorizontal,
             contentDescription = stringResource(R.string.chat_header_more),
@@ -483,54 +536,20 @@ private fun HeaderOverflowMenu(
             // 否则目标矩形为空，只剩一层遮罩，用户只能手动点下一步。
             modifier = Modifier.onboardingTarget(OnboardingStep.OPEN_TERMINAL)
         )
-        AppDropdownMenu(
-            expanded = menuExpanded,
-            onDismissRequest = { menuExpanded = false },
-            // 顶栏菜单位于标题行下方，用紧凑行高（44dp）收一层上下留白。
-            itemMinHeight = t.menuItemDenseHeight
-        ) {
-            AppMenuItem(
-                label = stringResource(R.string.chat_new_session),
-                icon = FeatherIcons.Plus,
-                onClick = {
-                    menuExpanded = false
-                    onNewChat()
-                }
-            )
-            AppMenuItem(
-                label = stringResource(R.string.chat_message_navigation),
-                icon = FeatherIcons.MessageCircle,
-                onClick = {
-                    menuExpanded = false
-                    onOpenMessageTimeline()
-                }
-            )
-            AppMenuItem(
-                label = stringResource(R.string.chat_open_git),
-                icon = FeatherIcons.GitBranch,
-                onClick = {
-                    menuExpanded = false
-                    onNavigateToGit()
-                }
-            )
-            AppMenuItem(
-                label = stringResource(R.string.chat_open_terminal),
-                icon = FeatherIcons.Terminal,
-                onClick = {
-                    menuExpanded = false
-                    onNavigateToTerminal()
-                }
-            )
-            if (pluginEntries.isNotEmpty()) {
-                AppMenuDivider()
-                PluginChatHeaderMenuItems(
-                    entries = pluginEntries,
-                    languageTag = pluginLanguageTag,
-                    onOpenPage = onOpenPluginPage,
-                    onRunAction = onRunPluginAction,
-                    onDismiss = { menuExpanded = false }
-                )
-            }
+        if (glassStyle) {
+            LiquidGlassDropdownMenu(
+                expanded = menuExpanded,
+                onDismissRequest = { menuExpanded = false },
+                anchorBounds = anchorBounds,
+                itemMinHeight = t.menuItemDenseHeight
+            ) { items() }
+        } else {
+            AppDropdownMenu(
+                expanded = menuExpanded,
+                onDismissRequest = { menuExpanded = false },
+                // 顶栏菜单位于标题行下方，用紧凑行高（44dp）收一层上下留白。
+                itemMinHeight = t.menuItemDenseHeight
+            ) { items() }
         }
     }
 }

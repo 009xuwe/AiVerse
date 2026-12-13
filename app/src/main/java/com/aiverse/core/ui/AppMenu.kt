@@ -1,6 +1,7 @@
 package com.aiverse.core.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,7 +36,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupProperties
+import com.aiverse.core.theme.LocalSurfaceGlassStyle
 import com.aiverse.core.theme.LocalUIDensityTokens
+import com.aiverse.core.theme.semanticColors
 import compose.icons.FeatherIcons
 import compose.icons.feathericons.Check
 
@@ -49,7 +52,7 @@ private val LocalMenuItemLeadingSlot = staticCompositionLocalOf { true }
  * 菜单项最小行高覆盖值。M3 浮层容器的上下留白是内部固定常量，调用方只能从项这一层收紧；
  * 项内边距本身受 48dp 触控目标兜底，收紧视觉靠覆盖行高，null 时保持原口径。
  */
-private val LocalMenuItemMinHeight = staticCompositionLocalOf<Dp?> { null }
+internal val LocalMenuItemMinHeight = staticCompositionLocalOf<Dp?> { null }
 
 /**
  * 项目统一的下拉菜单容器：包装 M3 [DropdownMenu]，只注入形状、底色、阴影与描边。
@@ -68,17 +71,21 @@ fun AppDropdownMenu(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val t = LocalUIDensityTokens.current
+    // 玻璃档：菜单改成液态玻璃底板（半透明 + 斜向镜面高光 + 亮边），
+    // 边框与底色都交给它画，M3 这边只保留形状与阴影。
+    val glass = LocalSurfaceGlassStyle.current
+    val menuShape = RoundedCornerShape(t.cardCorner)
     DropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismissRequest,
-        modifier = modifier,
+        modifier = if (glass) modifier.liquidGlassSurface(menuShape) else modifier,
         offset = offset,
         properties = PopupProperties(focusable = true, dismissOnBackPress = true),
-        shape = RoundedCornerShape(t.cardCorner),
-        containerColor = MaterialTheme.colorScheme.surface,
+        shape = menuShape,
+        containerColor = if (glass) Color.Transparent else MaterialTheme.colorScheme.surface,
         tonalElevation = 0.dp,
         shadowElevation = t.elevationMd,
-        border = BorderStroke(t.scale(1), MaterialTheme.colorScheme.outlineVariant)
+        border = if (glass) null else BorderStroke(t.scale(1), MaterialTheme.colorScheme.outlineVariant)
     ) {
         CompositionLocalProvider(
             LocalMenuItemLeadingSlot provides leadingIconSlot,

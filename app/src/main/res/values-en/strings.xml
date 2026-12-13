@@ -855,6 +855,13 @@
     <string name="settings_background_mode_cover_fit">Fit</string>
     <string name="settings_background_mode_portrait">Bottom portrait</string>
     <string name="settings_background_portrait_height">Portrait height</string>
+    <string name="settings_background_pages">Settings pages</string>
+    <string name="settings_background_in_settings">Show background in settings</string>
+    <string name="settings_background_in_settings_desc">Fills every settings page with the image; off by default</string>
+    <string name="settings_background_settings_pick">Settings-only image</string>
+    <string name="settings_background_settings_replace">Replace settings image</string>
+    <string name="settings_background_settings_remove">Remove settings image</string>
+    <string name="settings_background_settings_hint">Without a settings-only image, settings pages reuse the image above</string>
     <string name="provider_cache_anthropic_title">Anthropic cache breakpoints</string>
     <string name="provider_cache_anthropic_subtitle">Mark system/tools/messages prefixes with explicit cache breakpoints to cut repeated input cost</string>
     <string name="provider_cache_openai_chat_title">OpenAI-compatible cache key</string>

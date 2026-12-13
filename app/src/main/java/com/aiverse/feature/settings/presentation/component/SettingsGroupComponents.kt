@@ -25,6 +25,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -115,6 +116,12 @@ internal fun CollapsibleGroupHeader(
     }
 }
 
+/**
+ * 设置页当前是否铺了自定义背景图。铺图时卡片退成半透明，底图才能透出来；
+ * 未铺图时保持原来的不透明卡片，观感与旧版完全一致。
+ */
+internal val LocalSettingsBackdropActive = compositionLocalOf { false }
+
 /** 设置页背景：统一使用语义定义的 pageBackground。 */
 @Composable
 internal fun settingsPageBackground(): Color =
@@ -150,7 +157,11 @@ internal fun SettingsGroup(
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = t.cardShape,
-        color = glassOr(semantic.surfaceGlass, semantic.cardSurface),
+        color = if (LocalSettingsBackdropActive.current) {
+            semantic.cardSurface.copy(alpha = 0.86f)
+        } else {
+            glassOr(semantic.surfaceGlass, semantic.cardSurface)
+        },
         border = BorderStroke(1.dp, glassBorderOr(semantic.surfaceGlassBorder)),
         shadowElevation = elevation ?: if (LocalSurfaceGlassStyle.current && !dark) {
             0.dp
@@ -199,10 +210,14 @@ internal fun LazyGroupItem(
             .border(borderWidth, borderColor, shape)
             .clip(shape)
             .background(
-                containerColor ?: glassOr(
-                    MaterialTheme.semanticColors.surfaceGlass,
-                    MaterialTheme.semanticColors.cardSurface
-                )
+                containerColor ?: if (LocalSettingsBackdropActive.current) {
+                    MaterialTheme.semanticColors.cardSurface.copy(alpha = 0.86f)
+                } else {
+                    glassOr(
+                        MaterialTheme.semanticColors.surfaceGlass,
+                        MaterialTheme.semanticColors.cardSurface
+                    )
+                }
             )
     ) {
         content()

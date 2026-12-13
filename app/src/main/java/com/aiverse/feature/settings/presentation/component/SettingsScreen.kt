@@ -12,6 +12,8 @@ import androidx.compose.animation.ContentTransform
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.border
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -48,14 +50,17 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import com.aiverse.core.theme.LocalSurfaceGlassStyle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -63,6 +68,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.runtime.DisposableEffect
@@ -91,6 +97,12 @@ import com.aiverse.core.ui.AppSwitch
 import com.aiverse.core.ui.AppTextField
 import com.aiverse.core.ui.ListSelectionState
 import com.aiverse.core.ui.SelectionToggleAction
+import com.aiverse.core.ui.glassTopBarContainer
+import com.aiverse.core.ui.glassTopBarActive
+import com.aiverse.core.ui.glassTopBarSurface
+import com.aiverse.feature.agent.presentation.component.ChatBackground
+import com.aiverse.feature.agent.presentation.component.GlassBarBackdrop
+import com.aiverse.feature.agent.presentation.component.rememberChatBackgroundBitmap
 import com.aiverse.core.ui.pageEnter
 import com.aiverse.core.ui.pageExit
 import com.aiverse.core.util.LogLevel
@@ -359,6 +371,8 @@ fun SettingsScreen(
     val backgroundAlpha by viewModel.backgroundAlpha.collectAsStateWithLifecycle()
     val backgroundMode by viewModel.backgroundMode.collectAsStateWithLifecycle()
     val backgroundPortraitHeight by viewModel.backgroundPortraitHeight.collectAsStateWithLifecycle()
+    val settingsBackgroundImagePath by viewModel.settingsBackgroundImagePath.collectAsStateWithLifecycle()
+    val settingsBackgroundEnabled by viewModel.settingsBackgroundEnabled.collectAsStateWithLifecycle()
     // 背景预览要与聊天页一致，需知道当前是否暗色主题（决定额外压暗那一层）。
     val darkTheme = when (themeMode) {
         AppThemeMode.AUTO -> isSystemInDarkTheme()
@@ -780,9 +794,10 @@ fun SettingsScreen(
     // 用 SaveableStateHolder 按分区名接住这些 rememberSaveable 状态；编辑类页面不走这一步
     // （它们在 AnimatedContent 里是独立分支），否则每次进编辑器会把上次的输入恢复出来。
     val sectionStateHolder = rememberSaveableStateHolder()
-    val menuBody: @Composable () -> Unit = {
+    val menuBody: @Composable (Dp) -> Unit = { topInset ->
         SettingsMenu(
             scrollState = menuScrollState,
+            topInset = topInset,
             themeMode = themeMode,
             terminalSettings = terminalSettings,
             memoryEnabled = memoryEnabled,
@@ -815,6 +830,31 @@ fun SettingsScreen(
         )
     }
 
+    // 设置页背景：开关打开才铺（老用户默认关，观感不变）；没设专用图就沿用聊天页那张。
+    val settingsBackdropPath = if (settingsBackgroundEnabled) {
+        settingsBackgroundImagePath ?: backgroundImagePath
+    } else {
+        null
+    }
+    val backdropActive = settingsBackdropPath != null
+    val glassChrome = glassTopBarActive()
+    // 玻璃顶栏要真有东西可糊：设置页背景关着时也退到聊天页壁纸，只铺在顶栏这一条里，不动整页观感。
+    val barBackdropPath = settingsBackdropPath ?: if (glassChrome) backgroundImagePath else null
+    // 底图只解码一份：页面铺一层、玻璃顶栏再模糊铺一层，两处共用同一张图。
+    val backdropBitmap = rememberChatBackgroundBitmap(barBackdropPath)
+
+    Box(modifier = Modifier.fillMaxSize()) {
+    if (backdropActive) {
+        ChatBackground(
+            backgroundPath = settingsBackdropPath,
+            mask = backgroundAlpha,
+            mode = backgroundMode,
+            portraitHeight = backgroundPortraitHeight,
+            isDarkTheme = darkTheme,
+            sharedBitmap = backdropBitmap
+        )
+    }
+    CompositionLocalProvider(LocalSettingsBackdropActive provides backdropActive) {
     Row(modifier = Modifier.fillMaxSize()) {
         // 大屏：菜单常驻左栏，右栏只换详情，不再整页来回切。
         if (expanded) {
@@ -822,24 +862,39 @@ fun SettingsScreen(
                 modifier = Modifier
                     .width(SettingsMenuWidth)
                     .fillMaxHeight()
-                    .background(settingsPageBackground())
+                    .background(if (backdropActive) Color.Transparent else settingsPageBackground())
             ) {
-                TopAppBar(
-                    title = { Text(stringResource(R.string.settings_title)) },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = settingsPageBackground(),
-                        titleContentColor = MaterialTheme.colorScheme.onBackground
-                    ),
-                    navigationIcon = {
-                        IconButton(onClick = onNavigateBack) {
-                            Icon(
-                                FeatherIcons.ArrowLeft,
-                                contentDescription = stringResource(R.string.common_back)
-                            )
-                        }
+                Box {
+                    if (glassChrome) {
+                        GlassBarBackdrop(
+                            backgroundPath = barBackdropPath,
+                            bitmap = backdropBitmap,
+                            mask = backgroundAlpha,
+                            mode = backgroundMode,
+                            portraitHeight = backgroundPortraitHeight,
+                            isDarkTheme = darkTheme
+                        )
                     }
-                )
-                menuBody()
+                    // 玻璃色罩在模糊底图之上、标题之下，只做一层半透明着色和高光。
+                    Box(modifier = Modifier.matchParentSize().glassTopBarSurface())
+                    TopAppBar(
+                        title = { Text(stringResource(R.string.settings_title)) },
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = glassTopBarContainer(
+                                if (backdropActive) {
+                                    MaterialTheme.semanticColors.pageBackground.copy(alpha = 0.86f)
+                                } else {
+                                    settingsPageBackground()
+                                }
+                            ),
+                            titleContentColor = MaterialTheme.colorScheme.onBackground
+                        ),
+                        navigationIcon = {
+                            GlassBackIconButton(onClick = onNavigateBack)
+                        }
+                    )
+                }
+                menuBody(0.dp)
             }
             VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         }
@@ -1017,9 +1072,21 @@ fun SettingsScreen(
                 }
             }
             Scaffold(
-        containerColor = settingsPageBackground(),
+        containerColor = if (backdropActive) Color.Transparent else settingsPageBackground(),
         topBar = {
-            if (!pluginDetailOpen) TopAppBar(
+            if (!pluginDetailOpen) Box {
+                if (glassChrome) {
+                    GlassBarBackdrop(
+                        backgroundPath = barBackdropPath,
+                        bitmap = backdropBitmap,
+                        mask = backgroundAlpha,
+                        mode = backgroundMode,
+                        portraitHeight = backgroundPortraitHeight,
+                        isDarkTheme = darkTheme
+                    )
+                }
+                Box(modifier = Modifier.matchParentSize().glassTopBarSurface())
+                TopAppBar(
                 title = {
                     Text(
                         text = if (current == SettingsSection.SkillDetail) {
@@ -1035,18 +1102,22 @@ fun SettingsScreen(
                     )
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = settingsPageBackground(),
+                    containerColor = glassTopBarContainer(
+                        if (backdropActive) {
+                            MaterialTheme.semanticColors.pageBackground.copy(alpha = 0.86f)
+                        } else {
+                            settingsPageBackground()
+                        }
+                    ),
                     titleContentColor = MaterialTheme.colorScheme.onBackground
                 ),
                 navigationIcon = {
                     // 大屏一级分区页不给返回箭头：左栏菜单随时可切，退出设置的入口在左栏顶部。
                     if (!expanded || parentSection != null) {
-                        IconButton(onClick = {
+                        GlassBackIconButton(onClick = {
                             val parent = parentSection
                             if (parent != null) section = parent else onNavigateBack()
-                        }) {
-                            Icon(FeatherIcons.ArrowLeft, contentDescription = stringResource(R.string.common_back))
-                        }
+                        })
                     }
                 },
                 actions = {
@@ -1591,16 +1662,17 @@ fun SettingsScreen(
                     }
                 }
             )
+            }
         }
     ) { padding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-        ) {
+        Box(modifier = Modifier.fillMaxSize().padding(padding)) {
             when (current) {
                 // 大屏菜单已常驻左栏，右栏在没选中分区时给个占位提示
-                SettingsSection.Menu -> if (expanded) SettingsDetailPlaceholder() else menuBody()
+                SettingsSection.Menu -> if (expanded) {
+                    SettingsDetailPlaceholder()
+                } else {
+                    menuBody(0.dp)
+                }
                 SettingsSection.General -> GeneralSettingsSection(
                     autoRemoveStaleModels = autoRemoveStaleModels,
                     onToggleAutoRemoveStaleModels = { viewModel.setAutoRemoveStaleModels(it) },
@@ -2183,6 +2255,8 @@ fun SettingsScreen(
         } // AnimatedContent 结束
         } // 右栏结束
     } // Row 结束
+    } // CompositionLocalProvider 结束
+    } // 设置页底图容器结束
 
     if (showMcpAddSheet) {
         McpAddSheet(
@@ -2346,6 +2420,11 @@ fun SettingsScreen(
             onModeChange = { viewModel.setBackgroundMode(it) },
             onPortraitHeightChange = { viewModel.setBackgroundPortraitHeight(it) },
             onRemove = { viewModel.clearBackgroundImage() },
+            settingsImagePath = settingsBackgroundImagePath,
+            settingsEnabled = settingsBackgroundEnabled,
+            onToggleSettingsEnabled = { viewModel.setSettingsBackgroundEnabled(it) },
+            onPickSettingsImage = { viewModel.setSettingsBackgroundImage(it) },
+            onRemoveSettingsImage = { viewModel.clearSettingsBackgroundImage() },
             onDismiss = { showBackgroundSheet = false }
         )
     }
@@ -2696,6 +2775,8 @@ private fun SettingsDetailPlaceholder() {
 @Composable
 internal fun SettingsMenu(
     scrollState: ScrollState,
+    // 玻璃档顶栏要浮在内容上，列表顶部让出这条内边距，滚动内容才会从顶栏下面穿过。
+    topInset: Dp = 0.dp,
     themeMode: AppThemeMode,
     terminalSettings: TerminalSettings,
     memoryEnabled: Boolean?,
@@ -2719,6 +2800,7 @@ internal fun SettingsMenu(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(scrollState)
+            .padding(top = topInset)
             .padding(horizontal = t.md)
             .padding(bottom = t.xl),
         verticalArrangement = Arrangement.spacedBy(t.sm)
@@ -3112,4 +3194,33 @@ private fun SkillImportError.messageRes(): Int = when (this) {
     SkillImportError.INVALID_URL -> R.string.skills_import_error_invalid_url
     SkillImportError.NETWORK_ERROR -> R.string.skills_import_error_network
     SkillImportError.IO_FAILED -> R.string.skills_import_error_io
+}
+
+/** 顶栏返回键：玻璃档做成 iOS/ETA 那种圆形毛玻璃按钮，其它档沿用原来的无底色图标按钮。 */
+@Composable
+private fun GlassBackIconButton(onClick: () -> Unit) {
+    val desc = stringResource(R.string.common_back)
+    if (!LocalSurfaceGlassStyle.current) {
+        IconButton(onClick = onClick) {
+            Icon(FeatherIcons.ArrowLeft, contentDescription = desc)
+        }
+        return
+    }
+    Box(
+        modifier = Modifier
+            .padding(start = 6.dp)
+            .size(38.dp)
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.20f))
+            .border(1.dp, Color.White.copy(alpha = 0.32f), CircleShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            FeatherIcons.ArrowLeft,
+            contentDescription = desc,
+            tint = MaterialTheme.colorScheme.onBackground,
+            modifier = Modifier.size(19.dp)
+        )
+    }
 }

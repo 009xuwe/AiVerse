@@ -15,7 +15,7 @@ Three choices: follow system, fixed dark, fixed light.
 Six presets, each with light and dark modes configured:
 
 -   **HyperOS (default)**: the default color scheme, picking colors in the HyperOS style.
--   **HyperOS Glass** (**since 1.0.3**): keeps the HyperOS colors but makes surfaces like cards and pop-up layers a semi-transparent frosted glass texture; on Android 12+, standalone pop-up layers add real background blur for a richer look.
+-   **HyperOS Glass** (**since 1.0.3**): keeps the HyperOS colors but makes surfaces like cards and pop-up layers a semi-transparent frosted glass texture; on Android 12+, standalone pop-up layers add real background blur for a richer look. The settings top bar uses the same glass base: when a background image is set, the bar draws that image once more behind itself and blurs it, then lays a translucent tint, a top highlight and a hairline on top; with no background image it keeps only the translucent tint. The blur exists only in the glass preset on Android 12+ and costs nothing in other themes.
 -   **Blue**: blue tones.
 -   **Coffee**: warm terracotta + an off-white paper-feel base.
 -   **Graphite**: neutral cool gray with the least color interference.
@@ -109,15 +109,17 @@ In "Appearance → New conversation entries" you can add, remove, reorder, enabl
 
 ## Custom Background Image
 
-You can set a global background image:
+**Appearance → Background image** manages two images:
 
--   **Choose image**: pick one from the system gallery as the app's global background, layered over the content on all pages (watermark effect, doesn't intercept touches). The terminal page keeps a pure black background and doesn't show the background.
--   **Display mode** (**since 1.0.3**): fill and crop (default, crops edges to fill the screen), show fully (the whole image is visible, may leave margins), and bottom artwork (the image sticks to the bottom while the top content area stays clean).
--   **Artwork height** (only effective for "Bottom artwork", **since 1.0.3**): the proportion of the screen the artwork occupies, from 20% to 80%, default 45%.
--   **Mask strength**: the slider shows 0% to 100%, with the actual effective range mapped to 0% to 85% (i.e. sliding to 100% equals 85% opacity) to keep text always readable. Default 35%, taking effect live while dragging.
--   **Remove background**: restores the default solid-color background.
+-   **Chat background**: pick one from the system gallery; it sits under the chat page content only, and the mask strength controls readability.
+-   **Settings background** (**since 1.0.7**): the lower half of the same sheet has a "Show background in settings" switch, off by default so existing users keep their current look. Once on, every settings page is filled with the image and the cards turn translucent so the image shows through.
+-   **Settings-only image** (**since 1.0.7**): import a second image used only by settings pages; the two files are stored separately and never overwrite each other. Without one, settings pages reuse the chat image.
+-   **Display mode** (**since 1.0.3**): fill and crop (default), fit entirely, or bottom portrait with a clean top area.
+-   **Portrait height** (only for bottom portrait, **since 1.0.3**): 20% to 80% of the screen, 45% by default.
+-   **Mask strength**: the slider reads 0%–100% and maps to 0%–85% opacity so text stays readable; 35% by default and applied live. Settings pages share the same mask.
+-   **Remove**: each image has its own remove button and only clears that one.
 
-The background image file is saved in the app's private directory, is **not exported with backups**, and needs to be set again when you switch devices.
+Background files live in the app's private directory and are **not exported with backups**, so a new device needs them set again.
 
 ## Theme Pack
 

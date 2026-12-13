@@ -838,6 +838,14 @@ class SettingsViewModel @Inject constructor(
     private val _backgroundPortraitHeight = MutableStateFlow(BackgroundSettingsRepository.DEFAULT_PORTRAIT_HEIGHT)
     val backgroundPortraitHeight: StateFlow<Float> = _backgroundPortraitHeight.asStateFlow()
 
+    // 设置页背景：专用图（可选）+ 是否生效。生效时设置页整页铺图，未设置专用图则沿用聊天页那张。
+    private val _settingsBackgroundImagePath = MutableStateFlow<String?>(null)
+    val settingsBackgroundImagePath: StateFlow<String?> = _settingsBackgroundImagePath.asStateFlow()
+
+
+    private val _settingsBackgroundEnabled = MutableStateFlow(false)
+    val settingsBackgroundEnabled: StateFlow<Boolean> = _settingsBackgroundEnabled.asStateFlow()
+
     /** 蒙版强度落盘的节流 job，见 [setBackgroundAlpha]。 */
     private var backgroundAlphaWriteJob: Job? = null
 
@@ -1425,6 +1433,18 @@ class SettingsViewModel @Inject constructor(
             launch {
                 backgroundSettingsRepository.portraitHeightFlow.collectLatest {
                     _backgroundPortraitHeight.value = it
+                }
+            }
+
+            launch {
+                backgroundSettingsRepository.settingsImagePathFlow.collectLatest {
+                    _settingsBackgroundImagePath.value = it
+                }
+            }
+
+            launch {
+                backgroundSettingsRepository.settingsBackgroundEnabledFlow.collectLatest {
+                    _settingsBackgroundEnabled.value = it
                 }
             }
 
@@ -3289,6 +3309,29 @@ class SettingsViewModel @Inject constructor(
         backgroundAlphaWriteJob = viewModelScope.launch {
             delay(BACKGROUND_ALPHA_WRITE_DEBOUNCE_MS)
             backgroundSettingsRepository.setPortraitHeight(ratio)
+        }
+    }
+
+    /** 设置页专用背景图（与聊天页那张分开存）。 */
+    fun setSettingsBackgroundImage(uri: Uri) {
+        viewModelScope.launch {
+            backgroundSettingsRepository.setSettingsBackgroundImage(uri)
+            // 导入即视为要用：省掉用户再点一次开关。
+            backgroundSettingsRepository.setSettingsBackgroundEnabled(true)
+        }
+    }
+
+    /** 移除设置页专用背景图，设置页回落到聊天页那张。 */
+    fun clearSettingsBackgroundImage() {
+        viewModelScope.launch {
+            backgroundSettingsRepository.clearSettingsBackgroundImage()
+        }
+    }
+
+    /** 设置页背景图是否生效。 */
+    fun setSettingsBackgroundEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            backgroundSettingsRepository.setSettingsBackgroundEnabled(enabled)
         }
     }
 
