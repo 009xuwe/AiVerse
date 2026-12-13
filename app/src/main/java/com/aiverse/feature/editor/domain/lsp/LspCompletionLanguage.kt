@@ -22,6 +22,11 @@ class LspCompletionLanguage(
     private val sessionProvider: () -> LspSession?
 ) : Language by base {
 
+    /** 词表随插件启停、切换文件变化：转给底层语言，旧实例上也要能刷新。 */
+    fun setCompleterKeywords(words: Array<String>) {
+        runCatching { base.setCompleterKeywords(words) }
+    }
+
     override fun requireAutoComplete(
         content: ContentReference,
         position: CharPosition,

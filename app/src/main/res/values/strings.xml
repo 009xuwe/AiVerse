@@ -1567,6 +1567,7 @@
     <string name="editor_cursor_right">光标右移</string>
     <string name="editor_settings">编辑器设置</string>
     <string name="editor_font_size">字体大小</string>
+    <string name="editor_completion_enabled">代码补全</string>
     <string name="editor_word_wrap">自动换行</string>
     <string name="editor_show_indent_guide">显示缩进参考线</string>
     <string name="editor_show_wrap_arrow">显示自动换行箭头</string>

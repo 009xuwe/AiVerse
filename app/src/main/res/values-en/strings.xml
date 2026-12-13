@@ -1583,6 +1583,7 @@
     <string name="editor_cursor_right">Move cursor right</string>
     <string name="editor_settings">Editor settings</string>
     <string name="editor_font_size">Font size</string>
+    <string name="editor_completion_enabled">Code completion</string>
     <string name="editor_word_wrap">Word wrap</string>
     <string name="editor_show_indent_guide">Show indent guides</string>
     <string name="editor_show_wrap_arrow">Show word-wrap arrows</string>
