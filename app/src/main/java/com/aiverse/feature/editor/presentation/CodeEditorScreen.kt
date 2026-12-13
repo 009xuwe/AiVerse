@@ -105,6 +105,7 @@ import io.github.rosemoe.sora.langs.textmate.TextMateLanguage
 import io.github.rosemoe.sora.langs.textmate.registry.ThemeRegistry
 import io.github.rosemoe.sora.text.UndoManager
 import io.github.rosemoe.sora.widget.CodeEditor
+import io.github.rosemoe.sora.widget.component.EditorAutoCompletion
 import io.github.rosemoe.sora.widget.schemes.EditorColorScheme
 import kotlin.math.abs
 
@@ -790,9 +791,19 @@ private fun EditorSurface(
     // 深浅主题切换时重设配色，而非重建编辑器——保住未保存内容与撤销栈。
     val editor = editorRef.value
     // 补全词表会在切换文件/插件启停后变化，语言实例是复用的，这里同步刷新一次。
+    // 有本地语言服务时编辑器挂的是包装层，也要能刷到底层 TextMate 上。
     LaunchedEffect(state.completionWords, editor) {
-        (editor?.editorLanguage as? TextMateLanguage)
-            ?.setCompleterKeywords(state.completionWords.toTypedArray())
+        val words = state.completionWords.toTypedArray()
+        when (val language = editor?.editorLanguage) {
+            is LspCompletionLanguage -> language.setCompleterKeywords(words)
+            is TextMateLanguage -> language.setCompleterKeywords(words)
+            else -> Unit
+        }
+    }
+    // 设置里的「代码补全」开关：关掉后 sora 不再自动弹候选。
+    LaunchedEffect(settings.completionEnabled, editor) {
+        editor ?: return@LaunchedEffect
+        editor.getComponent(EditorAutoCompletion::class.java).isEnabled = settings.completionEnabled
     }
     LaunchedEffect(dark, themeSurface, editor) {
         editor ?: return@LaunchedEffect
