@@ -97,6 +97,7 @@
 | `tools` | 数组 | AI 可调用工具 |
 | `hooks` | 数组 | 生命周期 hook |
 | `modelAccess` | 对象 | 声明调用使用者已配置的 AI 供应商 |
+| `providers` | 数组 | 插件自带的 OpenAI 兼容上游，最多 64 项 |
 | `mcp` | 数组 | MCP 服务器配置 |
 | `executionBackends` | 数组 | 自定义执行后端（文件、命令、终端与工作区），最多 32 项 |
 | `workflows` | 数组 | 自定义 Agent 工作流，最多 32 项 |
@@ -257,6 +258,32 @@
 
 声明后可调用 `host.model.*` / `aicode.model.*`，请求计入对应供应商用量，插件拿不到 Key；未声明时返回 `MODEL_ACCESS_NOT_DECLARED`。调用方式见[模型句柄与流式调用](/advanced/plugin/model-handles)。
 
+### providers
+
+```json
+{
+  "providers": [
+    {
+      "id": "gateway",
+      "name": {"default": "Local Gateway", "zh-CN": "本地网关"},
+      "description": "插件内运行的 OpenAI 兼容网关",
+      "format": "openai",
+      "baseUrl": "http://127.0.0.1:18080/v1"
+    }
+  ]
+}
+```
+
+| 字段 | 必填 | 说明 |
+| --- | --- | --- |
+| `id` | 是 | 局部 ID，同一插件内唯一；落库后为 `plugin:<插件ID>:<局部ID>` |
+| `name` | 是 | 提供商名称，最多 80 字符，支持多语言对象 |
+| `description` | 是 | 一句话说明，最多 600 字符 |
+| `format` | 是 | 固定 `openai` |
+| `baseUrl` | 是 | `http`/`https` 绝对地址，不带账号信息，最多 2048 字符 |
+
+插件启用时宿主按清单写入供应商列表，只补缺失条目、不覆盖使用者改过的名称、模型、Key 与代理；停用或卸载时移除。清单里删掉的条目会在下次启用时清掉。需要改端口或追加模型时用运行时接口，见[插件提供商](/advanced/plugin/shizuku-providers)。
+
 ### mcp
 
 ```json
@@ -270,11 +297,11 @@
 | `id` | 是 | 局部 ID |
 | `file` | 是 | 包内 `.json` 文件，最大 256 KiB，内容为现有 MCP 配置格式 |
 
-### 提供商（运行时注册）
+### 提供商
 
-清单不再声明提供商。插件改在运行时通过 `aicode.providers.register` 注册，格式支持 `openai`、`anthropic`、`gemini`，可登记本机端口变化后的新地址，再维护模型与 Key。详见[插件提供商](/advanced/plugin/shizuku-providers)。
+两种写法并存：清单里的 `contributes.providers` 由宿主在启用时写入供应商列表，字段见上文 [providers](#providers)；运行时的 `aicode.providers.register` 用于改端口、补模型与维护 Key，还支持 `anthropic` / `gemini`。详见[插件提供商](/advanced/plugin/shizuku-providers)。
 
-旧清单里的 `contributes.providers` 已被移除：解析时会按未知贡献键报 `UNSUPPORTED_CONTRIBUTION`，请删掉该段并改成运行时注册——通常在本机服务启动成功后调用 `register`。插件 provider 的请求会自动携带 `X-AiCode-Session-Id` 请求头，值为当前 App 会话 ID，插件网关可用它把请求路由到对应会话。
+插件 provider 的请求会自动携带 `X-AiCode-Session-Id` 请求头，值为当前 App 会话 ID，插件网关可用它把请求路由到对应会话。
 
 ### executionBackends
 
@@ -858,7 +885,7 @@ if (result.decision === 'allow') {
 
 ## 贡献类型总表
 
-`contributes` 是一个对象，允许的键**恰好 16 个**，其它键以 `UNSUPPORTED_CONTRIBUTION` 拒绝。写了 `contributes` 但里面 16 项全空，也视为无效。
+`contributes` 是一个对象，允许的键**恰好 17 个**，其它键以 `UNSUPPORTED_CONTRIBUTION` 拒绝。写了 `contributes` 但里面 16 项全空，也视为无效。
 
 | 键 | 形态 | 作用 | 需要 runtime |
 | --- | --- | --- | --- |
@@ -874,6 +901,7 @@ if (result.decision === 'allow') {
 | `ssh` | 对象 | 声明使用 SSH 桥 | 否 |
 | `backup` | 对象 | 声明接收备份 / 还原事件 | 否 |
 | `modelAccess` | 对象 | 声明调用使用者已配置的供应商 | 否 |
+| `providers` | 数组 ≤ 64 | 插件自带的 OpenAI 兼容上游 | 是 |
 | `overlay` | 对象 | 声明系统浮层 | 否 |
 | `styleTokens` | 对象 | 宿主组件纯装饰外观 | 否 |
 | `configPage` | 字符串 | 插件详情里的配置页 | 否 |

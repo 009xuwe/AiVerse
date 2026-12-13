@@ -1444,6 +1444,13 @@ internal fun pluginContentItems(content: PluginContent, languageTag: String): Li
     content.mcp.forEach { entry ->
         items += PluginContentItem(FeatherIcons.Server, entry.originalName, mcpDescription(entry))
     }
+    content.providers.forEach { provider ->
+        items += PluginContentItem(
+            FeatherIcons.Server,
+            "${provider.name.resolve(languageTag)} · ${stringResource(R.string.plugins_providers_section)}",
+            "${provider.baseUrl} · ${stringResource(R.string.plugins_providers_desc)}"
+        )
+    }
     content.modelAccess?.let { declaration ->
         items += PluginContentItem(
             FeatherIcons.Server,

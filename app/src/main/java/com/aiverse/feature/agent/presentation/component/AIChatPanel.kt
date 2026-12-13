@@ -69,6 +69,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
@@ -856,6 +857,11 @@ fun AIChatPanel(
     onDismissPluginUpdate: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    // 聊天页在前台才允许「发送至聊天」按光标插入，否则外部入口会退回末尾追加（#641）。
+    DisposableEffect(viewModel) {
+        viewModel.setChatInputMounted(true)
+        onDispose { viewModel.setChatInputMounted(false) }
+    }
     val agentState by viewModel.agentState.collectAsStateWithLifecycle()
     // Issue #55：失败错误作为消息流的一部分渲染，而非悬浮在输入框上方。
     // messageErrors 按失败回复的助手消息 id 关联；unattachedErrors 按会话关联（失败发生在任何助手内容产出前）。

@@ -138,9 +138,33 @@ Payloads, return values and timeouts: [hooks: 18 events](./hooks#hooks-18-events
 
 `file` is an in-package `.json` (≤ 256 KiB) with the shape `{"mcpServers": {...}}`; if no server can be parsed the file is invalid. Each server name is rewritten to `plugin__<pluginId>__<localId>__<original>` (characters outside letters, digits, `_`, `-` become `_`) so it cannot override the user's global MCP config.
 
-### 8. providers — runtime provider registration
+### 8. providers — bundled providers
 
-There is no `providers` contribution in the manifest: providers are registered at runtime, so "declared but the service never started" empty entries cannot happen.
+Both routes work together: declare fixed entries in the manifest so the host writes them into the provider list on enable, then use the runtime API to add models or change ports once the service is up.
+
+```json
+{
+  "providers": [
+    {
+      "id": "gateway",
+      "name": {"default": "Local Gateway", "zh-CN": "本地网关"},
+      "description": "OpenAI-compatible gateway running inside the plugin",
+      "format": "openai",
+      "baseUrl": "http://127.0.0.1:18080/v1"
+    }
+  ]
+}
+```
+
+| Field | Required | Notes |
+| --- | --- | --- |
+| `id` | Yes | Local ID; stored as `plugin:<pluginId>:<localId>` |
+| `name` | Yes | Provider name, localized object accepted |
+| `description` | Yes | One-line summary shown on the plugin detail page |
+| `format` | Yes | Only `openai` (the runtime API also accepts `anthropic` / `gemini`) |
+| `baseUrl` | Yes | Absolute `http`/`https` URL without credentials, at most 2048 characters |
+
+Declarative registration only fills missing entries: an existing entry keeps the name, models, key and proxy the user edited; an entry dropped from the manifest is removed on the next enable. The runtime API below stays available for changing the URL, adding models and writing keys:
 
 | Step | Call | Notes |
 | --- | --- | --- |

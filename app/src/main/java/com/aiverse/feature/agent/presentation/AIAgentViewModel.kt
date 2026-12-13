@@ -478,10 +478,37 @@ class AIAgentViewModel @Inject constructor(
     }
 
     /**
+     * 聊天输入框是否挂在屏幕上：只有挂载时才能做光标插入，否则信号会一直躺着，
+     * 等用户下次进聊天页才消费——那时候插的可能是另一个会话（#641）。
+     */
+    @Volatile
+    private var chatInputMounted = false
+
+    /** 聊天页挂载/卸载时登记，供 [insertInputDraft] 判断走原位插入还是末尾追加。 */
+    fun setChatInputMounted(mounted: Boolean) {
+        chatInputMounted = mounted
+    }
+
+    /**
      * 在当前会话草稿末尾追加一段文本（如文件树「发送至聊天」的 @引用）。
      * 复用 handleUiRequest 的 SetDraft append 分支语义：原草稿为空则直接写入，
      * 否则与原草稿隔一个空行拼接；始终基于最新草稿，避免与优化输入的流式回填相互覆盖。
      */
+    /**
+     * 外部入口（文件树「发送至聊天」）把文本插到输入框当前光标/选区处：
+     * 有选区替换选区，无选区插在光标处，写完光标停在插入内容末尾（#641）。
+     * 聊天页不在前台（窄窗从终端/Git 页拉开侧栏）时退回 [appendInputDraft]，内容不丢。
+     */
+    fun insertInputDraft(text: String) {
+        if (text.isEmpty()) return
+        if (chatInputMounted && _currentSessionId.value != null) {
+            _draftInsertText.value = text
+            _draftInsertSignal.value = _draftInsertSignal.value + 1
+        } else {
+            appendInputDraft(text)
+        }
+    }
+
     fun appendInputDraft(text: String) {
         val id = _currentSessionId.value ?: return
         val existing = _inputDrafts.value[id].orEmpty()
