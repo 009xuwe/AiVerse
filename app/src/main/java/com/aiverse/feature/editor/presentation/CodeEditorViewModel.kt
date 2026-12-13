@@ -9,6 +9,7 @@ import com.aiverse.feature.agent.domain.container.LinuxContainerEngine
 import com.aiverse.feature.agent.domain.tool.FileVersionRegistry
 import com.aiverse.feature.editor.data.EditorSettings
 import com.aiverse.feature.editor.data.EditorSettingsRepository
+import com.aiverse.feature.editor.domain.EditorCompletions
 import com.aiverse.feature.editor.domain.PluginCompletionCatalog
 import com.aiverse.feature.editor.domain.PluginLanguageCatalog
 import com.aiverse.feature.editor.domain.TextMateSetup
@@ -310,7 +311,11 @@ class CodeEditorViewModel @Inject constructor(
                     content = loadedText,
                     scopeName = scope,
                     // 没识别出语法就没有补全入口，省掉词表读取。
-                    completionWords = if (scope != null) PluginCompletionCatalog.wordsFor(path) else emptyList(),
+                    completionWords = if (scope != null) {
+                        (EditorCompletions.wordsFor(scope) + PluginCompletionCatalog.wordsFor(path)).distinct()
+                    } else {
+                        emptyList()
+                    },
                     lspAvailable = lspServer != null,
                     // 多个候选且没选过：先不猜，交给界面让用户选一次。
                     lspServerOptions = if (lspServer == null) lspCandidates.map { it.key } else emptyList()
