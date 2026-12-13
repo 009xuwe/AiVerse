@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
@@ -64,7 +65,14 @@ internal fun BoxScope.GlassBarBackdrop(
     radius: Dp = 28.dp
 ) {
     if (backgroundPath == null || bitmap == null) return
-    val screenHeight = with(LocalDensity.current) { LocalView.current.height.toDp() }
+    // 首帧 View 还没测量时高是 0，退到配置里的屏幕高度，避免整块底板直接不画。
+    val density = LocalDensity.current
+    val viewHeightPx = LocalView.current.height
+    val screenHeight = if (viewHeightPx > 0) {
+        with(density) { viewHeightPx.toDp() }
+    } else {
+        LocalConfiguration.current.screenHeightDp.dp
+    }
     if (screenHeight <= 0.dp) return
     Box(modifier = Modifier.matchParentSize().clipToBounds()) {
         // 子层按整屏尺寸画，父层裁到顶栏高度，模糊后的采样位置才和页面底图对得上。

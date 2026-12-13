@@ -19,20 +19,23 @@ import com.aiverse.core.theme.LocalSurfaceGlassStyle
 import com.aiverse.core.theme.semanticColors
 
 /**
- * 玻璃主题下的顶栏底板：半透明表面色 + 顶部一层很淡的高光 + 底部 1dp 发丝线。
+ * 玻璃主题下的顶栏底板：一层薄色罩 + 顶部淡淡的高光 + 底部 1dp 发丝线。
  *
  * 只在「HyperOS 玻璃」档生效，其余主题原样返回，不影响原有观感。
- * 底色本身就是半透明的，滚动内容靠近顶栏时会从底板后透出来，形成磨砂层的层次；
- * 顶栏上方接状态栏，所以不加整圈描边，只留一条底边，避免画出悬浮方框的感觉。
+ * 色罩刻意压得比卡片更薄：底下垫的是模糊后的背景图，罩太实会把模糊糊成一块白，
+ * 玻璃的观感主要来自「模糊层透出来 + 边缘发丝线」，不是靠底色本身。
  */
 @Composable
 fun Modifier.glassTopBarSurface(): Modifier {
     if (!LocalSurfaceGlassStyle.current) return this
-    val surface = MaterialTheme.semanticColors.surfaceGlass
-    val hairline = MaterialTheme.semanticColors.surfaceGlassBorder
     val lightBackground = MaterialTheme.colorScheme.background.luminance() > 0.5f
+    // 卡片用的 surfaceGlass 不透明度接近 0.85，直接铺在顶栏上会把模糊完全盖住。
+    val surface = MaterialTheme.semanticColors.surfaceGlass.copy(
+        alpha = if (lightBackground) 0.42f else 0.5f
+    )
+    val hairline = MaterialTheme.semanticColors.surfaceGlassBorder
     val highlight = if (lightBackground) {
-        Color.White.copy(alpha = 0.22f)
+        Color.White.copy(alpha = 0.16f)
     } else {
         Color.White.copy(alpha = 0.06f)
     }
