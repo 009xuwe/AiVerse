@@ -63,6 +63,15 @@ In the "Identity" group of the role edit page, tap "Import" to fill in a role qu
 
 A name or description you have already filled in is not overwritten by the imported content, so you can build the skeleton first and import the body afterwards.
 
+## SillyTavern Character Cards (V1 / V2 / V3)
+
+The import button in the top bar of the role list reads SillyTavern character cards directly; the list and the editor share the same parser:
+
+-   **Formats**: V1 (flat fields), V2 (`spec: chara_card_v2`) and V3 (`spec: chara_card_v3`) all work, as plain JSON or as a PNG with an embedded card.
+-   **Field mapping**: name, description and tags map straight across; the card's description, personality, scenario, first message (plus alternates), example dialogue, system prompt and post-history instructions are folded into the identity prompt under short headings, so nothing is lost.
+-   **Avatar**: a PNG card's image becomes the role avatar; JSON cards have none, pick one in the editor afterwards.
+-   **Export**: the download button on the role detail page writes a V3 card JSON (it also carries the V2 fields, so older readers still load it), with the identity prompt in `system_prompt` and the description in `creator_notes`.
+
 ## Roles and Backup
 
 Roles are exported and imported together with "Backup & Restore". After restoring a backup, the roles and their bindings to conversations are restored as well.
