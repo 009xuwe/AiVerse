@@ -37,7 +37,27 @@ const result = await hostCall('host.shizuku.exec', {
 
 ## 插件提供商
 
-清单不再声明提供商。插件在运行时通过 `aicode.providers.register` / `host.providers.register` 注册一个上游服务，格式支持 `openai`、`anthropic`、`gemini` 三种。
+两种写法都支持。清单里用 `contributes.providers` 声明固定条目，只允许 `openai`，宿主在插件启用时自动写入供应商列表，插件不必等自己的服务起来才注册；服务起来后再用 `aicode.providers.register` / `host.providers.register` 改地址、补模型，或注册 `anthropic` / `gemini` 上游。
+
+### 清单声明
+
+```json
+{
+  "contributes": {
+    "providers": [
+      {
+        "id": "gateway",
+        "name": {"default": "Local Gateway", "zh-CN": "本地网关"},
+        "description": "插件内运行的 OpenAI 兼容网关",
+        "format": "openai",
+        "baseUrl": "http://127.0.0.1:18080/v1"
+      }
+    ]
+  }
+}
+```
+
+字段与限制见[清单参考](/advanced/plugin/manifest#providers)。写入只补缺失条目：已有条目保留使用者改过的名称、模型、Key 与代理；清单删掉的条目下次启用时移除；停用或卸载插件则整批清掉。
 
 ### 注册
 

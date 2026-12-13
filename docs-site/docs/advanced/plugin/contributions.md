@@ -138,9 +138,33 @@
 
 `file` 是包内 `.json`（≤ 256 KiB），内容为 `{"mcpServers": {...}}`，解析不出任何 server 视为无效。每个 server 名会被改写为 `plugin__<插件ID>__<局部ID>__<原名>`（非字母数字下划线连字符的字符替换为 `_`），避免覆盖使用者的全局 MCP 配置。
 
-### 8. providers —— 运行时注册提供商
+### 8. providers —— 自带提供商
 
-清单里没有 `providers` 贡献：提供商改由插件在运行时注册，因此不会出现「清单声明了但服务没起来」的空条目。
+两种写法可以并存：清单里声明固定的几条，宿主在启用时自动写入供应商列表；插件起服务后再用运行时接口补模型、换端口。
+
+```json
+{
+  "providers": [
+    {
+      "id": "gateway",
+      "name": {"default": "Local Gateway", "zh-CN": "本地网关"},
+      "description": "OpenAI-compatible gateway running inside the plugin",
+      "format": "openai",
+      "baseUrl": "http://127.0.0.1:18080/v1"
+    }
+  ]
+}
+```
+
+| 字段 | 必填 | 说明 |
+| --- | --- | --- |
+| `id` | 是 | 局部 ID，落库后为 `plugin:<插件ID>:<局部ID>` |
+| `name` | 是 | 提供商名称，支持多语言对象 |
+| `description` | 是 | 一句话说明，显示在插件详情 |
+| `format` | 是 | 只支持 `openai`（运行时接口另支持 `anthropic` / `gemini`） |
+| `baseUrl` | 是 | `http`/`https` 绝对地址，不能带账号信息，最长 2048 字符 |
+
+声明式注册只补缺失的条目：条目已存在时保留使用者改过的名称、模型、Key 与代理；清单里删掉某条后，下次启用会把它一并移除。运行时注册的接口如下，可用它改地址、加模型与写入 Key：
 
 | 步骤 | 调用 | 说明 |
 | --- | --- | --- |

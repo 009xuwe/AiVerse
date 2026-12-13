@@ -738,6 +738,9 @@ class PluginsViewModel @Inject constructor(
             if (persisted) {
                 if (enabled) {
                     pluginHookDispatcher.dispatchPluginEnabled(id)
+                    // 清单声明的提供商：启用后补进供应商列表，插件侧无需再自己注册。
+                    runCatching { pluginProviderRegistrar.sync(id) }
+                        .onFailure { FileLogger.w(TAG, "按清单补齐插件提供商失败: $id", it) }
                 } else {
                     removeProviders(id)
                 }
@@ -774,8 +777,10 @@ class PluginsViewModel @Inject constructor(
                     .getOrDefault(false)
                 if (persisted) {
                     if (enabled) {
-                        // 提供商改由插件运行时自行注册，启用后只需派发 hook，让插件重新 boot。
+                        // 启用后派发 hook 让插件重新 boot，并把清单声明的提供商补进供应商列表。
                         pluginHookDispatcher.dispatchPluginEnabled(id)
+                        runCatching { pluginProviderRegistrar.sync(id) }
+                            .onFailure { FileLogger.w(TAG, "按清单补齐插件提供商失败: $id", it) }
                     } else {
                         runCatching { removeProviders(id) }
                             .onFailure { FileLogger.w(TAG, "批量停用后移除提供商失败: $id", it) }

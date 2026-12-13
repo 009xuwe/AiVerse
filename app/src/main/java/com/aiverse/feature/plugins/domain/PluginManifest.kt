@@ -304,6 +304,21 @@ data class PluginBackupRef(val purpose: String)
  */
 data class PluginModelAccessRef(val purpose: String)
 
+/**
+ * `contributes.providers[]` 声明插件自带的上游提供商：插件在本机起一个 OpenAI 兼容网关，
+ * 宿主把它当作普通供应商调用。`baseUrl` 是网关地址，端口由插件自行决定。
+ *
+ * 声明只描述「装好并启用后应出现在供应商列表里的一条记录」，写入由宿主完成；
+ * 插件仍可在运行时用 `providers.*` 接口改地址、加模型。
+ */
+data class PluginProviderRef(
+    val id: String,
+    val name: LocalizedText,
+    val description: LocalizedText,
+    val format: String = PluginProviderFormats.OPENAI,
+    val baseUrl: String
+)
+
 /** `contributes.overlay.surfaces[]` 声明的宿主托管浮层；页面由宿主 WebView 加载。 */
 data class PluginOverlaySurfaceRef(
     val id: String,
@@ -360,6 +375,7 @@ data class PluginManifest(
     val overlay: PluginOverlayRef? = null,
     val backup: PluginBackupRef? = null,
     val modelAccess: PluginModelAccessRef? = null,
+    val providers: List<PluginProviderRef> = emptyList(),
     val languages: List<PluginLanguageRef> = emptyList(),
     val completions: List<PluginCompletionRef> = emptyList(),
     val languageServers: List<PluginLanguageServerRef> = emptyList(),
@@ -374,6 +390,7 @@ data class PluginManifest(
             tools.size + hooks.size + mcp.size + sessionSources.size + (if (shizuku != null) 1 else 0) + (if (ssh != null) 1 else 0) +
             (if (overlay != null) 1 + overlay.surfaces.size else 0) + (if (backup != null) 1 else 0) +
             (if (modelAccess != null) 1 else 0) + (if (configPage != null) 1 else 0) +
+            providers.size +
             languages.size + completions.size + languageServers.size +
             (if (styleTokens != null) 1 else 0)
 }

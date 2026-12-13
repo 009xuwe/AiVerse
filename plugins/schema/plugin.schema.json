@@ -100,6 +100,23 @@
       "additionalProperties": false,
       "properties": {
         "configPage": { "$ref": "#/$defs/packagePath" },
+        "providers": {
+          "type": "array",
+          "maxItems": 64,
+          "description": "插件自带的 OpenAI 兼容上游：插件在本机起网关，宿主装好启用后按此写入供应商列表。",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "name", "description", "format", "baseUrl"],
+            "properties": {
+              "id": { "$ref": "#/$defs/localId" },
+              "name": { "$ref": "#/$defs/localizedText80" },
+              "description": { "$ref": "#/$defs/localizedText600" },
+              "format": { "const": "openai" },
+              "baseUrl": { "type": "string", "maxLength": 2048, "pattern": "^https?://" }
+            }
+          }
+        },
         "languages": {
           "type": "array",
           "maxItems": 16,
