@@ -71,6 +71,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aiverse.R
 import com.aiverse.core.theme.Spacing
+import com.aiverse.core.ui.AppDropdownMenu
 import com.aiverse.core.util.LineDiff
 import com.aiverse.feature.editor.data.EditorSettings
 import com.aiverse.feature.editor.domain.TextMateSetup
