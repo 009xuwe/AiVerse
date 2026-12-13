@@ -115,6 +115,12 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      # native 密钥库要编 so：镜像自带就跳过，缺了现装（版本与 app/build.gradle.kts 的 ndkVersion 对齐）。
+      - name: 确保 NDK 可用
+        run: |
+          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          [ -d "$SDK/ndk/27.0.12077973" ] || yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.0.12077973" > /dev/null
+
       - name: 迁移对账
         if: steps.earlycheck.outputs.skip != 'true'
         run: python3 scripts/check_migrations.py
@@ -167,6 +173,12 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+
+      # native 密钥库要编 so：镜像自带就跳过，缺了现装（版本与 app/build.gradle.kts 的 ndkVersion 对齐）。
+      - name: 确保 NDK 可用
+        run: |
+          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          [ -d "$SDK/ndk/27.0.12077973" ] || yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.0.12077973" > /dev/null
 
       # matrix 各 runner 独立环境，需各自还原签名密钥（与 android-release.yml build job 一致，不入库）。
       # beta 继承 release 的签名配置，从仓库 Secrets 注入。

@@ -3534,6 +3534,12 @@ Use `/goal pause`, `/goal resume`, or `/goal clear` anytime.</string>
     <string name="roles_editor_new">New role</string>
     <string name="roles_editor_edit">Edit role</string>
     <string name="roles_import">Import .md/.txt</string>
+    <string name="roles_card_import">Import character card</string>
+    <string name="roles_card_import_done">Character card imported</string>
+    <string name="roles_card_import_failed">This character card could not be read</string>
+    <string name="roles_card_export">Export as character card</string>
+    <string name="roles_card_export_done">Character card exported</string>
+    <string name="roles_card_export_failed">Export failed</string>
     <string name="roles_import_failed">Import failed, cannot read file</string>
     <string name="roles_save_failed">Save failed, please retry</string>
     <string name="roles_field_basic">Basic info</string>

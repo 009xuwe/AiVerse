@@ -3533,6 +3533,12 @@ AI 将自主循环推进（工具自动放行、PLAN 停用），直到达成、
     <string name="roles_editor_new">新建角色</string>
     <string name="roles_editor_edit">编辑角色</string>
     <string name="roles_import">导入 .md/.txt</string>
+    <string name="roles_card_import">导入酒馆卡</string>
+    <string name="roles_card_import_done">角色卡已导入</string>
+    <string name="roles_card_import_failed">无法识别这张角色卡</string>
+    <string name="roles_card_export">导出为角色卡</string>
+    <string name="roles_card_export_done">角色卡已导出</string>
+    <string name="roles_card_export_failed">导出失败</string>
     <string name="roles_import_failed">导入失败，无法读取文件</string>
     <string name="roles_save_failed">保存失败，请重试</string>
     <string name="roles_field_basic">基本信息</string>

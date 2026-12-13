@@ -143,6 +143,9 @@ import compose.icons.feathericons.Volume2
 import compose.icons.feathericons.Cloud
 import compose.icons.feathericons.Cpu
 import compose.icons.feathericons.Download
+import compose.icons.feathericons.Upload
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import compose.icons.feathericons.FileText
 import compose.icons.feathericons.Globe
 import compose.icons.feathericons.HardDrive
@@ -1534,8 +1537,40 @@ fun SettingsScreen(
                             val rolesViewModel: com.aiverse.feature.settings.presentation.RolesViewModel =
                                 androidx.hilt.navigation.compose.hiltViewModel()
                             val rolesState by rolesViewModel.state.collectAsStateWithLifecycle()
+                            val rolesContext = LocalContext.current
+                            val rolesScope = rememberCoroutineScope()
+                            val cardImportLauncher = rememberLauncherForActivityResult(
+                                ActivityResultContracts.OpenDocument()
+                            ) { uri: Uri? ->
+                                if (uri != null) {
+                                    rolesScope.launch {
+                                        val imported = rolesViewModel.importCard(uri)
+                                        Toast.makeText(
+                                            rolesContext,
+                                            if (imported > 0) {
+                                                R.string.roles_card_import_done
+                                            } else {
+                                                R.string.roles_card_import_failed
+                                            },
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                }
+                            }
                             if (rolesState.roles.any { !it.isBuiltin }) {
                                 SelectionToggleAction(selectionFor(SettingsSection.Roles))
+                            }
+                            IconButton(onClick = {
+                                cardImportLauncher.launch(
+                                    arrayOf("application/json", "image/png", "application/octet-stream")
+                                )
+                            }) {
+                                Icon(
+                                    FeatherIcons.Upload,
+                                    contentDescription = stringResource(R.string.roles_card_import),
+                                    tint = MaterialTheme.colorScheme.onBackground,
+                                    modifier = Modifier.size(22.dp)
+                                )
                             }
                             IconButton(onClick = {
                                 editingRole = null
@@ -1551,6 +1586,37 @@ fun SettingsScreen(
                             }
                         }
                         SettingsSection.RoleDetail -> selectedRole?.let { role ->
+                            val detailContext = LocalContext.current
+                            val exportLauncher = rememberLauncherForActivityResult(
+                                ActivityResultContracts.CreateDocument("application/json")
+                            ) { uri: Uri? ->
+                                if (uri != null) {
+                                    val body = com.aiverse.feature.agent.domain.role.CharacterCardCodec.export(role)
+                                    val ok = runCatching {
+                                        detailContext.contentResolver.openOutputStream(uri)?.use { output ->
+                                            output.write(body.toByteArray(Charsets.UTF_8))
+                                        } != null
+                                    }.getOrDefault(false)
+                                    Toast.makeText(
+                                        detailContext,
+                                        if (ok) R.string.roles_card_export_done else R.string.roles_card_export_failed,
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            }
+                            IconButton(onClick = {
+                                exportLauncher.launch(
+                                    com.aiverse.feature.agent.domain.role.CharacterCardCodec
+                                        .safeFileName(role.name) + ".json"
+                                )
+                            }) {
+                                Icon(
+                                    FeatherIcons.Download,
+                                    contentDescription = stringResource(R.string.roles_card_export),
+                                    tint = MaterialTheme.colorScheme.onBackground,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
                             IconButton(onClick = {
                                 editingRole = role
                                 roleEditorReturn = SettingsSection.RoleDetail
