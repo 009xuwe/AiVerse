@@ -14,6 +14,9 @@ import com.aiverse.feature.plugins.domain.PluginErrorCode
 import com.aiverse.feature.plugins.domain.PluginHookModes
 import com.aiverse.feature.plugins.domain.PluginHookRef
 import com.aiverse.feature.plugins.domain.PluginManifest
+import com.aiverse.feature.plugins.domain.PluginCompletionRef
+import com.aiverse.feature.plugins.domain.PluginLanguageRef
+import com.aiverse.feature.plugins.domain.PluginUiEntryWhenRef
 import com.aiverse.feature.plugins.domain.PluginManifestParser
 import com.aiverse.feature.plugins.domain.PluginMcpRef
 import com.aiverse.feature.plugins.domain.PluginOverlaySnap
@@ -109,7 +112,9 @@ data class PluginUiEntry(
     val page: PluginPage? = null,
     val handler: String? = null,
     val confirm: Boolean = false,
-    val picker: List<PickerOption> = emptyList()
+    val picker: List<PickerOption> = emptyList(),
+    /** 仅编辑器选区菜单：按当前文件类型过滤，不匹配则不显示。 */
+    val whenFilter: PluginUiEntryWhenRef? = null
 ) {
     val key: String get() = pluginContributionName(pluginId, localId)
 
@@ -236,6 +241,40 @@ data class PluginOverlayDefinition(
     val surfaces: List<PluginOverlaySurface>
 )
 
+/** 插件声明的一份 TextMate 语法；[grammarFile] 已校验存在且位于插件目录内。 */
+data class PluginLanguage(
+    val pluginId: String,
+    val localId: String,
+    val name: LocalizedText,
+    val scopeName: String,
+    val grammarFile: File,
+    val extensions: List<String>,
+    val filenames: List<String> = emptyList()
+)
+
+/**
+ * 插件声明的一份补全词表：[wordsFile] 已校验在插件目录内，词条在编辑器首次使用时才解析。
+ */
+data class PluginCompletion(
+    val pluginId: String,
+    val localId: String,
+    val pluginVersion: String,
+    val wordsFile: File,
+    val extensions: List<String>,
+    val filenames: List<String> = emptyList()
+) {
+    val key: String get() = "$pluginId:$localId"
+
+    /** 当前文件是否该并入这份词表：扩展名小写比对，文件名精确比对。 */
+    fun matches(path: String): Boolean {
+        val fileName = path.substringAfterLast('/')
+        if (fileName in filenames) return true
+        val extension = fileName.substringAfterLast('.', "").lowercase()
+        return extension.isNotEmpty() && extension in extensions
+    }
+}
+
+
 data class PluginContent(
     val icon: PluginIcon? = null,
     val skills: List<PluginSkill> = emptyList(),
@@ -252,7 +291,9 @@ data class PluginContent(
     val overlay: PluginOverlayDefinition? = null,
     val backup: PluginBackupDefinition? = null,
     val modelAccess: PluginModelAccessDefinition? = null,
-    val configPage: PluginPage? = null
+    val configPage: PluginPage? = null,
+    val languages: List<PluginLanguage> = emptyList(),
+    val completions: List<PluginCompletion> = emptyList(),
 )
 
 sealed interface ContentLoadResult {
@@ -274,6 +315,8 @@ object PluginContentLoader {
     const val MAX_RUNTIME_BYTES = 2 * 1024 * 1024
     const val MAX_MCP_BYTES = 256 * 1024
     const val MAX_ICON_BYTES = 256 * 1024
+    /** 单份 TextMate 语法上限：Vue 这类复合语法约 100KB，2MB 足够且能挡住误打包的大文件。 */
+    const val MAX_GRAMMAR_BYTES = 2 * 1024 * 1024
 
     private val WHITESPACE = Regex("\\s+")
 
@@ -303,6 +346,12 @@ object PluginContentLoader {
                 handlers = source.handlers,
                 pluginVersion = manifest.version.toString()
             )
+        }
+        val languages = manifest.languages.mapNotNull { language ->
+            loadLanguage(dir, manifest.id, language, errors)
+        }
+        val completions = manifest.completions.mapNotNull { completion ->
+            loadCompletion(dir, manifest, completion, errors)
         }
         val configPage = manifest.configPage?.let {
             loadConfigPage(dir, manifest.id, manifest.version.toString(), it, errors)
@@ -363,12 +412,77 @@ object PluginContentLoader {
                     overlay = overlay,
                     backup = backup,
                     modelAccess = modelAccess,
-                    configPage = configPage
+                    configPage = configPage,
+                    languages = languages,
+                    completions = completions
                 )
             )
         } else {
             ContentLoadResult.Failed(errors)
         }
+    }
+
+    /**
+     * 校验补全词表：文件必须存在、位于插件目录内、体积不超过内容上限。
+     * 词表内容在编辑器中按需解析，坏 JSON 只让这份词表失效。
+     */
+    private fun loadCompletion(
+        dir: File,
+        manifest: PluginManifest,
+        ref: PluginCompletionRef,
+        errors: MutableList<PluginError>
+    ): PluginCompletion? {
+        val file = File(dir, ref.file)
+        val inside = file.canonicalFile.toPath().startsWith(dir.canonicalFile.toPath())
+        if (!inside || !file.isFile) {
+            errors += PluginError(PluginErrorCode.FILE_MISSING, ref.file)
+            return null
+        }
+        if (file.length() > MAX_CONTENT_BYTES) {
+            errors += PluginError(PluginErrorCode.CONTENT_INVALID, "${ref.file}: too large")
+            return null
+        }
+        return PluginCompletion(
+            pluginId = manifest.id,
+            localId = ref.id,
+            pluginVersion = manifest.version.toString(),
+            wordsFile = file,
+            extensions = ref.extensions,
+            filenames = ref.filenames
+        )
+    }
+
+    /**
+     * 校验并登记一份语法：文件必须存在、位于插件目录内、体积不超过上限。
+     *
+     * 这里只做存在性与体积检查，不解析 TextMate JSON（解析放在编辑器首次打开时，
+     * 避免装插件时就把十几份语法全量跑一遍）。
+     */
+    private fun loadLanguage(
+        dir: File,
+        pluginId: String,
+        ref: PluginLanguageRef,
+        errors: MutableList<PluginError>
+    ): PluginLanguage? {
+        val file = File(dir, ref.grammar)
+        val inside = file.canonicalFile.toPath().startsWith(dir.canonicalFile.toPath())
+        if (!inside || !file.isFile) {
+            errors += PluginError(PluginErrorCode.FILE_MISSING, ref.grammar)
+            return null
+        }
+        if (file.length() > MAX_GRAMMAR_BYTES) {
+            errors += PluginError(PluginErrorCode.CONTENT_INVALID, "${ref.grammar}: too large")
+            return null
+        }
+        return PluginLanguage(
+            pluginId = pluginId,
+            localId = ref.id,
+            name = ref.name,
+            scopeName = ref.scopeName,
+            grammarFile = file,
+            extensions = ref.extensions,
+            filenames = ref.filenames
+        )
     }
 
     private fun loadIcon(dir: File, value: String, errors: MutableList<PluginError>): PluginIcon? {
@@ -590,7 +704,8 @@ object PluginContentLoader {
             page = page,
             handler = ref.handler,
             confirm = ref.confirm,
-            picker = ref.picker.map { PickerOption(it.id, it.label, it.description) }
+            picker = ref.picker.map { PickerOption(it.id, it.label, it.description) },
+            whenFilter = ref.whenFilter
         )
     }
 

@@ -80,6 +80,7 @@ import com.aiverse.feature.plugins.presentation.PluginEditorSelectionBar
 import com.aiverse.feature.plugins.presentation.PluginEntryContext
 import com.aiverse.feature.plugins.presentation.PluginsViewModel
 import com.aiverse.feature.plugins.presentation.chatSlotEntries
+import com.aiverse.feature.plugins.presentation.matchesFile
 import com.aiverse.feature.plugins.presentation.currentLanguageTag
 import compose.icons.FeatherIcons
 import compose.icons.feathericons.ArrowLeft
@@ -204,8 +205,10 @@ fun CodeEditorScreen(
     val pluginsViewModel: PluginsViewModel = hiltViewModel()
     val installedPlugins by pluginsViewModel.plugins.collectAsStateWithLifecycle()
     val pluginLanguageTag = currentLanguageTag()
-    val editorSelectionEntries = remember(installedPlugins) {
+    // 声明了 when 的入口只在文件类型匹配时出现（如仅对 .md 显示的整理动作）。
+    val editorSelectionEntries = remember(installedPlugins, path) {
         chatSlotEntries(installedPlugins, PluginUiSlots.EDITOR_SELECTION_MENU)
+            .filter { it.matchesFile(path) }
     }
     var pendingPluginAction by remember { mutableStateOf<PluginUiEntry?>(null) }
     val runPluginSelectionAction: (PluginUiEntry) -> Unit = { entry ->
@@ -651,7 +654,12 @@ private fun EditorSurface(
                 applyThemedBackground(this, themeSurface)
                 applyLineNumberBackground(this, dark)
                 state.scopeName?.let { scope ->
-                    setEditorLanguage(TextMateLanguage.create(scope, false))
+                    setEditorLanguage(
+                        TextMateLanguage.create(scope, false).apply {
+                            // 插件补全词表随文档一起下发，挂在语言实例上即可参与补全。
+                            setCompleterKeywords(state.completionWords.toTypedArray())
+                        }
+                    )
                 }
                 // 先 setText 再订阅：初始设置不计入脏标记，只有用户后续编辑才触发。
                 setText(state.content)
@@ -704,6 +712,11 @@ private fun EditorSurface(
 
     // 深浅主题切换时重设配色，而非重建编辑器——保住未保存内容与撤销栈。
     val editor = editorRef.value
+    // 补全词表会在切换文件/插件启停后变化，语言实例是复用的，这里同步刷新一次。
+    LaunchedEffect(state.completionWords, editor) {
+        (editor?.editorLanguage as? TextMateLanguage)
+            ?.setCompleterKeywords(state.completionWords.toTypedArray())
+    }
     LaunchedEffect(dark, themeSurface, editor) {
         editor ?: return@LaunchedEffect
         TextMateSetup.applyTheme(dark)

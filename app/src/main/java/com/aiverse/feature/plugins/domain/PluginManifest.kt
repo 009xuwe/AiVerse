@@ -1,5 +1,6 @@
 package com.aiverse.feature.plugins.domain
 
+
 /** `contributes` 里指向包内 Markdown 文件的一条贡献。[file] 相对于包根目录。 */
 data class PluginContributionRef(val id: String, val file: String)
 
@@ -58,6 +59,12 @@ object PluginUiSlots {
 /** 槽位入口的三种形态：HTML 页面、调用插件 runtime 的动作，或宿主渲染的数据选项。 */
 enum class PluginUiEntryKind { PAGE, ACTION, DATA }
 
+/** `uiEntries[].when` 的文件过滤条件；只对编辑器选区菜单生效，按当前文件扩展名 / 文件名决定是否显示。 */
+data class PluginUiEntryWhenRef(
+    val extensions: List<String> = emptyList(),
+    val filenames: List<String> = emptyList()
+)
+
 /**
  * `contributes.uiEntries` 声明的一个槽位入口。`page` 与 `handler` 必须且只能出现一个；
  * `page` 是包内 HTML 相对路径，`handler` 走插件 runtime 的 `ui.invoke`。
@@ -88,7 +95,9 @@ data class PluginUiEntryRef(
     val picker: List<PluginPickerOptionRef> = emptyList(),
     /** 外壳形态：缺省 null 按 fullscreen；可选 "sheet" 原生底部抽屉。 */
     val presentation: String? = null,
-    val sheet: PluginSheetHeightRef? = null
+    val sheet: PluginSheetHeightRef? = null,
+    /** 仅 `editor.selection.menu`：按当前文件类型决定是否显示该动作。 */
+    val whenFilter: PluginUiEntryWhenRef? = null
 ) {
     val kind: PluginUiEntryKind
         get() = when {
@@ -350,6 +359,8 @@ data class PluginManifest(
     val overlay: PluginOverlayRef? = null,
     val backup: PluginBackupRef? = null,
     val modelAccess: PluginModelAccessRef? = null,
+    val languages: List<PluginLanguageRef> = emptyList(),
+    val completions: List<PluginCompletionRef> = emptyList(),
     val configPage: String? = null,
     val styleTokens: PluginStyleTokensRef? = null,
     /** 内置图标名，或包内 `.png` / `.webp` 相对路径；缺省用宿主默认图标。 */
@@ -361,6 +372,7 @@ data class PluginManifest(
             tools.size + hooks.size + mcp.size + sessionSources.size + (if (shizuku != null) 1 else 0) + (if (ssh != null) 1 else 0) +
             (if (overlay != null) 1 + overlay.surfaces.size else 0) + (if (backup != null) 1 else 0) +
             (if (modelAccess != null) 1 else 0) + (if (configPage != null) 1 else 0) +
+            languages.size + completions.size +
             (if (styleTokens != null) 1 else 0)
 }
 
@@ -391,3 +403,27 @@ enum class PluginErrorCode {
 }
 
 data class PluginError(val code: PluginErrorCode, val detail: String = "")
+
+/**
+ * `contributes.languages` 声明的一份 TextMate 语法：插件启用后，编辑器按 [extensions] 匹配文件，
+ * 用包内 [grammar]（`.json` 语法文件）上色。纯声明式，不启动插件进程。
+ */
+/**
+ * `contributes.completions` 声明的一份补全词表：`file` 是包内 JSON（`{"words": [...]}`），
+ * 按扩展名 / 文件名匹配当前文件后并入编辑器补全候选。
+ */
+data class PluginCompletionRef(
+    val id: String,
+    val file: String,
+    val extensions: List<String>,
+    val filenames: List<String> = emptyList()
+)
+
+data class PluginLanguageRef(
+    val id: String,
+    val name: LocalizedText,
+    val scopeName: String,
+    val grammar: String,
+    val extensions: List<String>,
+    val filenames: List<String> = emptyList()
+)

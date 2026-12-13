@@ -410,4 +410,156 @@ class PluginManifestParserTest {
         assertNull(empty.cardRadius)
         assertNull(empty.bubbleUserColor)
     }
+
+    @Test
+    fun languageContribution_isParsed() {
+        val json = """
+            {
+              "manifestVersion": 1,
+              "id": "demo.vue",
+              "name": "Vue",
+              "version": "1.0.0",
+              "publisher": "demo",
+              "repository": "https://example.com/demo/vue",
+              "description": "Vue syntax",
+              "license": "MIT",
+              "engines": {"pluginApi": "^1.1.0"},
+              "contributes": {
+                "languages": [
+                  {
+                    "id": "vue",
+                    "name": {"default": "Vue", "zh-CN": "Vue"},
+                    "scopeName": "text.html.vue",
+                    "grammar": "syntaxes/vue.tmLanguage.json",
+                    "extensions": ["vue"],
+                    "filenames": ["vue.config.js"]
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+
+        val manifest = success(json)
+        val language = manifest.languages.single()
+        assertEquals("vue", language.id)
+        assertEquals("text.html.vue", language.scopeName)
+        assertEquals("syntaxes/vue.tmLanguage.json", language.grammar)
+        assertEquals(listOf("vue"), language.extensions)
+        assertEquals(listOf("vue.config.js"), language.filenames)
+        assertEquals(1, manifest.contributionCount)
+    }
+
+    @Test
+    fun languageContribution_rejectsEmptyMatchers_andUnsafeGrammarPath() {
+        fun manifest(extensions: String, filenames: String, grammar: String) = """
+            {
+              "manifestVersion": 1,
+              "id": "demo.vue",
+              "name": "Vue",
+              "version": "1.0.0",
+              "publisher": "demo",
+              "repository": "https://example.com/demo/vue",
+              "description": "Vue syntax",
+              "license": "MIT",
+              "engines": {"pluginApi": "^1.1.0"},
+              "contributes": {
+                "languages": [
+                  {
+                    "id": "vue",
+                    "name": {"default": "Vue"},
+                    "scopeName": "text.html.vue",
+                    "grammar": "$grammar",
+                    "extensions": $extensions,
+                    "filenames": $filenames
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+
+        // 扩展名与文件名都为空：匹配不到任何文件，拒绝。
+        assertTrue(parse(manifest("[]", "[]", "syntaxes/vue.tmLanguage.json")) is ManifestParseResult.Failure)
+        // 语法路径不能跳出插件目录。
+        assertTrue(parse(manifest("[\"vue\"]", "[]", "../vue.tmLanguage.json")) is ManifestParseResult.Failure)
+        // 只用文件名匹配也是合法声明（Dockerfile 这类无扩展名文件）。
+        assertTrue(parse(manifest("[]", "[\"Dockerfile\"]", "syntaxes/docker.tmLanguage.json")) is ManifestParseResult.Success)
+    }
+
+    @Test
+    fun completionContribution_isParsed() {
+        val json = """
+            {
+              "manifestVersion": 1,
+              "id": "demo.vue",
+              "name": "Vue",
+              "version": "1.0.0",
+              "publisher": "demo",
+              "repository": "https://example.com/demo/vue",
+              "description": "Vue completions",
+              "license": "MIT",
+              "engines": {"pluginApi": "^1.1.0"},
+              "contributes": {
+                "completions": [
+                  {
+                    "id": "vue-api",
+                    "file": "completions/vue.json",
+                    "extensions": ["vue"],
+                    "filenames": ["vue.config.js"]
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+
+        val manifest = success(json)
+        val completion = manifest.completions.single()
+        assertEquals("vue-api", completion.id)
+        assertEquals("completions/vue.json", completion.file)
+        assertEquals(listOf("vue"), completion.extensions)
+        assertEquals(listOf("vue.config.js"), completion.filenames)
+        assertEquals(1, manifest.contributionCount)
+    }
+
+    @Test
+    fun uiEntryWhen_onlyAllowedOnEditorSelectionMenu() {
+        fun manifest(slot: String, whenJson: String) = """
+            {
+              "manifestVersion": 1,
+              "id": "demo.md",
+              "name": "Markdown",
+              "version": "1.0.0",
+              "publisher": "demo",
+              "repository": "https://example.com/demo/md",
+              "description": "Markdown actions",
+              "license": "MIT",
+              "runtime": {"type": "javascript", "entry": "dist/main.js"},
+              "engines": {"pluginApi": "^1.1.0"},
+              "contributes": {
+                "uiEntries": [
+                  {
+                    "id": "tidy",
+                    "slot": "$slot",
+                    "title": {"default": "Tidy"},
+                    "handler": "ui.tidy",
+                    "when": $whenJson
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+
+        val entry = success(manifest("editor.selection.menu", """{"filenames": ["README.md"]}"""))
+            .uiEntries.single()
+        assertEquals(listOf("README.md"), entry.whenFilter?.filenames)
+        assertTrue(entry.whenFilter?.extensions.isNullOrEmpty())
+
+        // 只有编辑器选区菜单能声明 when，其他槽位直接拒绝。
+        assertTrue(
+            parse(manifest("chat.header.menu", """{"extensions": ["md"]}""")) is ManifestParseResult.Failure
+        )
+        // 扩展名与文件名都为空同样拒绝。
+        assertTrue(
+            parse(manifest("editor.selection.menu", "{}")) is ManifestParseResult.Failure
+        )
+    }
 }
