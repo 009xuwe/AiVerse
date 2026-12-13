@@ -64,6 +64,12 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      # native 密钥库要编 so：镜像自带就跳过，缺了现装（版本与 app/build.gradle.kts 的 ndkVersion 对齐）。
+      - name: 确保 NDK 可用
+        run: |
+          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          [ -d "$SDK/ndk/27.0.12077973" ] || yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.0.12077973" > /dev/null
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
@@ -209,6 +215,12 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+
+      # native 密钥库要编 so：镜像自带就跳过，缺了现装（版本与 app/build.gradle.kts 的 ndkVersion 对齐）。
+      - name: 确保 NDK 可用
+        run: |
+          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          [ -d "$SDK/ndk/27.0.12077973" ] || yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.0.12077973" > /dev/null
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
