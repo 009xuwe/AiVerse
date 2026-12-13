@@ -355,6 +355,7 @@ fun CodeEditorScreen(
                                     )
                                     DropdownMenuItem(
                                         text = { Text("触发补全") },
+                                        enabled = settings.completionEnabled,
                                         onClick = {
                                             showLspMenu = false
                                             editorRef.value?.let { editor ->
