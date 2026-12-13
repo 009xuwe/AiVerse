@@ -19,6 +19,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -42,6 +43,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -110,6 +112,35 @@ internal fun PluginSettingsSection(
     val indexSources by viewModel.indexSources.collectAsStateWithLifecycle()
     val sourceError by viewModel.sourceError.collectAsStateWithLifecycle()
     val downloadMirror by viewModel.downloadMirror.collectAsStateWithLifecycle()
+    val languageServerInstall by viewModel.languageServerInstall.collectAsStateWithLifecycle()
+
+    languageServerInstall?.let { install ->
+        AlertDialog(
+            onDismissRequest = viewModel::dismissLanguageServerInstall,
+            title = { Text("安装语言服务") },
+            text = {
+                Column {
+                    if (install.running) Text("安装中，请稍候…")
+                    if (install.failed) {
+                        Text("安装失败：", color = MaterialTheme.colorScheme.error)
+                    }
+                    if (install.output.isNotEmpty()) {
+                        Text(
+                            install.output,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.heightIn(max = 240.dp)
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = viewModel::dismissLanguageServerInstall,
+                    enabled = !install.running
+                ) { Text("关闭") }
+            }
+        )
+    }
 
     val languageTag = currentLanguageTag()
     val context = LocalContext.current
@@ -310,7 +341,8 @@ internal fun PluginSettingsSection(
                 overlayGranted = selectedPlugin.id in overlayGranted,
                 onSetOverlayGranted = { viewModel.setOverlayGranted(selectedPlugin, it) },
                 backupGranted = selectedPlugin.id in backupGranted,
-                onSetBackupGranted = { viewModel.setBackupGranted(selectedPlugin, it) }
+                onSetBackupGranted = { viewModel.setBackupGranted(selectedPlugin, it) },
+                onInstallLanguageServers = { viewModel.installLanguageServers(selectedPlugin.id) }
             )
         }
         return

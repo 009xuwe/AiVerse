@@ -165,6 +165,8 @@ fun CodeEditorScreen(
     val saving by viewModel.saving.collectAsStateWithLifecycle()
     val lspDiagnostics by viewModel.lspDiagnostics.collectAsStateWithLifecycle()
     val lspInspect by viewModel.lspInspect.collectAsStateWithLifecycle()
+    val lspInstall by viewModel.lspInstall.collectAsStateWithLifecycle()
+    var showProblems by remember { mutableStateOf(false) }
 
     // 编辑器选区（editor.selection.menu）：选中文本与行号范围（1 基）；清空时隐藏插件入口。
     var selectionText by remember { mutableStateOf("") }
@@ -311,6 +313,11 @@ fun CodeEditorScreen(
                         }
                     },
                     actions = {
+                        if (lspDiagnostics.isNotEmpty()) {
+                            TextButton(onClick = { showProblems = true }) {
+                                Text("${lspDiagnostics.size} 个问题")
+                            }
+                        }
                         val editable = state is EditorUiState.Success
                         if (isPreviewableDoc && editable) {
                             IconButton(onClick = { previewMode = !previewMode }) {
@@ -496,6 +503,77 @@ fun CodeEditorScreen(
             confirmButton = {
                 TextButton(onClick = viewModel::dismissInspect) { Text("关闭") }
             }
+        )
+    }
+
+    val lspServerOptions = (state as? EditorUiState.Success)?.lspServerOptions.orEmpty()
+    if (lspServerOptions.isNotEmpty()) {
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text("选择语言服务") },
+            text = {
+                Column {
+                    Text("这个文件有多个插件声明了语言服务，选一个：")
+                    lspServerOptions.forEach { key ->
+                        TextButton(onClick = { viewModel.selectLspServer(key) }) { Text(key) }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = {}) { Text("稍后") } }
+        )
+    }
+
+    lspInstall?.let { install ->
+        AlertDialog(
+            onDismissRequest = viewModel::dismissLspInstall,
+            title = { Text("安装语言服务：${install.serverName}") },
+            text = {
+                Column {
+                    Text("将在这个设备的容器里执行：", style = MaterialTheme.typography.bodySmall)
+                    Text(install.command.joinToString(" "), style = MaterialTheme.typography.bodySmall)
+                    when {
+                        install.running -> Text("安装中，请稍候…")
+                        install.failed -> Text("安装失败：", color = MaterialTheme.colorScheme.error)
+                    }
+                    if (install.output.isNotEmpty()) {
+                        Text(
+                            install.output,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.heightIn(max = 240.dp)
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = viewModel::installLspServer,
+                    enabled = !install.running
+                ) { Text(if (install.running) "安装中…" else "开始安装") }
+            },
+            dismissButton = {
+                TextButton(onClick = viewModel::dismissLspInstall, enabled = !install.running) { Text("关闭") }
+            }
+        )
+    }
+
+    if (showProblems) {
+        val text = editorRef.value?.text?.toString().orEmpty()
+        AlertDialog(
+            onDismissRequest = { showProblems = false },
+            title = { Text("问题") },
+            text = {
+                Column {
+                    lspDiagnostics.take(50).forEach { item ->
+                        val line = text.take(item.startOffset.coerceIn(0, text.length))
+                            .count { it == '\n' } + 1
+                        Text(
+                            "第 $line 行：${item.message}",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showProblems = false }) { Text("关闭") } }
         )
     }
 

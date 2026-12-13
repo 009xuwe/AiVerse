@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.aiverse.core.util.FileLogger
+import com.aiverse.feature.agent.domain.container.CommandEvent
 import com.aiverse.feature.agent.domain.container.LinuxContainerEngine
 import com.aiverse.feature.agent.domain.tool.FileVersionRegistry
 import com.aiverse.feature.editor.data.EditorSettings
@@ -28,6 +29,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -43,7 +45,9 @@ sealed interface EditorUiState {
         /** 内置词表 + 插件补全词表合并后的候选；为空表示该文件没有补全。 */
         val completionWords: List<String> = emptyList(),
         /** 这个文件有插件声明的本地语言服务：语言层需要包一层，等会话就绪后叠加语义补全。 */
-        val lspAvailable: Boolean = false
+        val lspAvailable: Boolean = false,
+        /** 同一文件命中多个 server 且从未选过时的候选（显示名即 key），选完即空。 */
+        val lspServerOptions: List<String> = emptyList()
     ) : EditorUiState
     data class TooLarge(val sizeBytes: Long) : EditorUiState
     data object Binary : EditorUiState
@@ -82,6 +86,19 @@ class CodeEditorViewModel @Inject constructor(
 
     /** 语言服务推送的诊断；编辑器据此画波浪线，换文件或会话关闭即清空。 */
     val lspDiagnostics: StateFlow<List<LspDiagnostic>> = _lspDiagnostics.asStateFlow()
+
+    /** 一键安装状态：有值即显示安装弹窗，running 表示命令还在跑。 */
+    data class LspInstallState(
+        val serverKey: String,
+        val serverName: String,
+        val command: List<String>,
+        val running: Boolean = false,
+        val output: String = "",
+        val failed: Boolean = false
+    )
+
+    private val _lspInstall = MutableStateFlow<LspInstallState?>(null)
+    val lspInstall: StateFlow<LspInstallState?> = _lspInstall.asStateFlow()
 
     private val _lspInspect = MutableStateFlow<LspInspect?>(null)
 
@@ -124,6 +141,84 @@ class CodeEditorViewModel @Inject constructor(
             _lspInspect.value = LspInspect(line, column, hover, definitions)
         }
     }
+
+    /** 用户在候选列表里选定 server：记住这次选择，再用它重开会话。 */
+    fun selectLspServer(key: String) {
+        val path = loadedPath ?: return
+        context.getSharedPreferences(LSP_PREFS, 0).edit().putString("server:$path", key).apply()
+        val server = LspPluginCatalog.serversFor(path).firstOrNull { it.key == key } ?: return
+        val text = (uiState.value as? EditorUiState.Success)?.content ?: return
+        val generation = lspGeneration.incrementAndGet()
+        lspSessionRef.detach()
+        _lspDiagnostics.value = emptyList()
+        _uiState.value = (uiState.value as? EditorUiState.Success)
+            ?.copy(lspAvailable = true, lspServerOptions = emptyList())
+        viewModelScope.launch(Dispatchers.IO) {
+            val session = runCatching {
+                LspSession.open(containerEngine, server, path, text)
+            }.getOrNull() ?: return@launch
+            if (generation != lspGeneration.get()) {
+                session.close()
+            } else {
+                session.diagnosticsListener = { list ->
+                    if (generation == lspGeneration.get()) _lspDiagnostics.value = list
+                }
+                lspSessionRef.attach(session)
+                session.pullDiagnostics()
+            }
+        }
+    }
+
+    /** 在容器里执行 install 声明：逐行收集输出，退出码 0 视为成功并重开会话。 */
+    fun installLspServer() {
+        val state = _lspInstall.value ?: return
+        if (state.running) return
+        _lspInstall.value = state.copy(running = true, output = "", failed = false)
+        viewModelScope.launch(Dispatchers.IO) {
+            val command = shellQuote(state.command)
+            val builder = StringBuilder()
+            runCatching {
+                containerEngine.runCommandStream(command, timeoutMs = INSTALL_TIMEOUT_MS).collect { event ->
+                    when (event) {
+                        is CommandEvent.Line -> {
+                            if (builder.length < MAX_INSTALL_OUTPUT_CHARS) {
+                                builder.append(event.text).append('\n')
+                            }
+                        }
+                        is CommandEvent.Exit -> {
+                            val ok = event.code == 0
+                            _lspInstall.value = _lspInstall.value?.copy(
+                                running = false,
+                                output = builder.toString().trim(),
+                                failed = !ok
+                            )
+                            if (ok) {
+                                // 装完立刻用新 server 重开会话，省得用户再点一次。
+                                _lspInstall.value = null
+                                selectLspServer(state.serverKey)
+                            }
+                        }
+                    }
+                }
+            }.onFailure { e ->
+                FileLogger.w(TAG, "安装语言服务失败: ${state.serverKey}", e)
+                _lspInstall.value = _lspInstall.value?.copy(
+                    running = false,
+                    output = (builder.toString() + '\n' + (e.message ?: "")).trim(),
+                    failed = true
+                )
+            }
+        }
+    }
+
+    fun dismissLspInstall() {
+        if (_lspInstall.value?.running == true) return
+        _lspInstall.value = null
+    }
+
+    /** argv → 单引号包起来的一条 shell 命令：参数里的特殊字符不会被执行解释。 */
+    private fun shellQuote(parts: List<String>): String =
+        parts.joinToString(" ") { "'" + it.replace("'", "'\\''") + "'" }
 
     fun dismissInspect() {
         _lspInspect.value = null
@@ -177,7 +272,10 @@ class CodeEditorViewModel @Inject constructor(
                 _lspInspect.value = null
                 lspChangeJob?.cancel()
                 val loadGeneration = lspGeneration.incrementAndGet()
-                val lspServer = LspPluginCatalog.serverFor(path)
+                val lspCandidates = LspPluginCatalog.serversFor(path)
+                val chosenKey = context.getSharedPreferences(LSP_PREFS, 0).getString("server:$path", null)
+                val lspServer = lspCandidates.firstOrNull { it.key == chosenKey }
+                    ?: lspCandidates.singleOrNull()
                 val loadedText = bytes.toString(Charsets.UTF_8)
                 // 内置语法优先；宿主没内置的语言（如 Vue）由插件声明的语法补位。
                 val scope = TextMateSetup.scopeNameFor(path)
@@ -193,7 +291,9 @@ class CodeEditorViewModel @Inject constructor(
                     scopeName = scope,
                     // 没识别出语法就没有补全入口，省掉词表读取。
                     completionWords = if (scope != null) PluginCompletionCatalog.wordsFor(path) else emptyList(),
-                    lspAvailable = lspServer != null
+                    lspAvailable = lspServer != null,
+                    // 多个候选且没选过：先不猜，交给界面让用户选一次。
+                    lspServerOptions = if (lspServer == null) lspCandidates.map { it.key } else emptyList()
                 ).also {
                     // 记下磁盘指纹：保存前据此判断「编辑器打开后文件是否被 AI/其他会话改过」。
                     loadedFingerprint = runCatching { fileAccess.fingerprint(path) }.getOrNull()
@@ -213,7 +313,20 @@ class CodeEditorViewModel @Inject constructor(
                                     text = loadedText
                                 )
                             }.getOrNull()
-                            if (session == null) return@launch
+                            if (session == null) {
+                                // 起不来又声明了安装命令：给出安装入口，让用户自己决定装不装。
+                                val install = server.install
+                                if (install != null && install.isNotEmpty() &&
+                                    loadGeneration == lspGeneration.get()
+                                ) {
+                                    _lspInstall.value = LspInstallState(
+                                        serverKey = server.key,
+                                        serverName = server.localId,
+                                        command = install
+                                    )
+                                }
+                                return@launch
+                            }
                             // 期间用户又换了文件：这条会话已经过时，直接收掉。
                             if (loadGeneration != lspGeneration.get()) {
                                 session.close()
@@ -224,6 +337,8 @@ class CodeEditorViewModel @Inject constructor(
                                     }
                                 }
                                 lspSessionRef.attach(session)
+                                // 有的 server 只支持拉取诊断：打开后主动要一次。
+                                session.pullDiagnostics()
                             }
                         }
                     }
@@ -297,6 +412,8 @@ class CodeEditorViewModel @Inject constructor(
                 onSuccess = {
                     // 告诉语言服务文件已保存：它可据此重跑检查、更新诊断。
                     lspSessionRef.current?.didSave(content)
+                    // 保存后重拉一次：多数 server 拉取模式下不会自己推。
+                    lspSessionRef.current?.pullDiagnostics()
                     // 更新基线，否则紧接着的第二次保存会被自己上一次的写入判成冲突。
                     loadedFingerprint = runCatching { fileAccess.fingerprint(path) }.getOrNull()
                     loadedFingerprint?.let { fp ->
@@ -318,6 +435,15 @@ class CodeEditorViewModel @Inject constructor(
 
         /** 连续输入的合并窗口：语言服务每 500ms 最多收一次全量文档。 */
         const val LSP_SYNC_DEBOUNCE_MS = 500L
+
+        /** server 选择的本地偏好文件名。 */
+        const val LSP_PREFS = "lsp_server_choice"
+
+        /** 安装命令最长执行时间：装个 server 常要下载，给足 10 分钟。 */
+        const val INSTALL_TIMEOUT_MS = 10 * 60 * 1000L
+
+        /** 安装输出最多留这么多字符，够定位问题即可。 */
+        const val MAX_INSTALL_OUTPUT_CHARS = 4_000
 
         /** 二进制嗅探的采样字节数：与 git 一致，仅看开头一段。 */
         const val BINARY_SNIFF_BYTES = 8000

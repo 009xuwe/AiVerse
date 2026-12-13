@@ -9,6 +9,7 @@ import com.aiverse.core.util.FileLogger
 import com.aiverse.core.watch.FileChangeHub
 import com.aiverse.core.watch.WatchFilter
 import com.aiverse.feature.agent.domain.container.CommandEngine
+import com.aiverse.feature.agent.domain.container.CommandEvent
 import com.aiverse.feature.agent.domain.session.AgentRunStateStore
 import com.aiverse.feature.agent.domain.tool.picker.AskPickerManager
 import com.aiverse.feature.agent.domain.tool.picker.PendingPicker
@@ -273,6 +274,62 @@ class PluginsViewModel @Inject constructor(
         }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     /** 记忆「伪插件」的启停：只持久化到 DataStore，头部记忆条目随之刷新。 */
+    /** 插件详情页里的语言服务安装进度；有值即弹窗展示。 */
+    data class LanguageServerInstallUi(
+        val pluginId: String,
+        val running: Boolean = false,
+        val output: String = "",
+        val failed: Boolean = false
+    )
+
+    private val _languageServerInstall = MutableStateFlow<LanguageServerInstallUi?>(null)
+    val languageServerInstall: StateFlow<LanguageServerInstallUi?> =
+        _languageServerInstall.asStateFlow()
+
+    /** 按插件清单里的 install 声明依次在容器里执行，输出逐行收集后一次性展示。 */
+    fun installLanguageServers(pluginId: String) {
+        if (_languageServerInstall.value?.running == true) return
+        val plugin = plugins.value.firstOrNull { it.id == pluginId } ?: return
+        val commands = plugin.content?.languageServers.orEmpty()
+            .mapNotNull { server -> server.install?.takeIf { it.isNotEmpty() } }
+        if (commands.isEmpty()) return
+        _languageServerInstall.value = LanguageServerInstallUi(pluginId, running = true)
+        viewModelScope.launch(Dispatchers.IO) {
+            val output = StringBuilder()
+            var ok = true
+            for (command in commands) {
+                val quoted = command.joinToString(" ") { "'" + it.replace("'", "'\\''") + "'" }
+                runCatching {
+                    commandEngine.runCommandStream(quoted, timeoutMs = SERVER_INSTALL_TIMEOUT_MS)
+                        .collect { event ->
+                            when (event) {
+                                is CommandEvent.Line ->
+                                    if (output.length < SERVER_INSTALL_MAX_OUTPUT) {
+                                        output.append(event.text).append('\n')
+                                    }
+                                is CommandEvent.Exit -> if (event.code != 0) ok = false
+                            }
+                        }
+                }.onFailure { error ->
+                    ok = false
+                    output.append('\n').append(error.message.orEmpty())
+                }
+                if (!ok) break
+            }
+            _languageServerInstall.value = LanguageServerInstallUi(
+                pluginId = pluginId,
+                running = false,
+                output = output.toString().trim(),
+                failed = !ok
+            )
+        }
+    }
+
+    fun dismissLanguageServerInstall() {
+        if (_languageServerInstall.value?.running == true) return
+        _languageServerInstall.value = null
+    }
+
     fun setMemoryEnabled(enabled: Boolean) {
         builtinToggleHolder.setMemory(enabled)
         viewModelScope.launch(Dispatchers.IO) { memoryToggleRepository.setEnabled(enabled) }
@@ -1083,6 +1140,12 @@ class PluginsViewModel @Inject constructor(
     }
 
     private companion object {
+
+        /** 语言服务安装命令最长执行时间：装 server 常要下载，给足 10 分钟。 */
+        const val SERVER_INSTALL_TIMEOUT_MS = 10 * 60 * 1000L
+
+        /** 安装输出最多展示这么多字符。 */
+        const val SERVER_INSTALL_MAX_OUTPUT = 4_000
         const val TAG = "PluginsViewModel"
         const val DEV_RELOAD_DEBOUNCE_MS = 500L
         const val SETTINGS_SAVE_DEBOUNCE_MS = 500L

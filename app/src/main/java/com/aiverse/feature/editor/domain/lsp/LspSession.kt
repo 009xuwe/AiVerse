@@ -88,6 +88,10 @@ class LspSession private constructor(
     /** 最近一次同步给 server 的正文，用于算增量区间与把诊断位置换算成文本偏移。 */
     private var lastText: String = ""
 
+    /** server 是否声明了 diagnosticProvider：声明了才值得主动拉取。 */
+    @Volatile
+    private var supportsPullDiagnostics = false
+
     /** 诊断回调：server 推送新结果时在读取线程调用，调用方自行切线程。 */
     var diagnosticsListener: ((List<LspDiagnostic>) -> Unit)? = null
 
@@ -431,12 +435,27 @@ class LspSession private constructor(
         return current
     }
 
-    /** `textDocument/publishDiagnostics`：转成文本偏移后交给编辑器画波浪线。 */
+    /** `textDocument/publishDiagnostics`：server 主动推送时更新波浪线。 */
     private fun publishDiagnostics(params: JsonObject?) {
         val listener = diagnosticsListener ?: return
-        val text = lastText
         val list = params?.get("diagnostics") as? JsonArray ?: JsonArray(emptyList())
-        val result = list.mapNotNull { element ->
+        runCatching { listener(parseDiagnostics(list)) }
+    }
+
+    /** 主动拉一次诊断：server 声明了 diagnosticProvider 才有意义，结果直接替换当前波浪线。 */
+    fun pullDiagnostics() {
+        if (!ready || closed || !supportsPullDiagnostics) return
+        val listener = diagnosticsListener ?: return
+        val params = buildJsonObject { putJsonObject("textDocument") { put("uri", uri) } }
+        val response = request("textDocument/diagnostic", params, HOVER_TIMEOUT_MS) ?: return
+        val result = response["result"] as? JsonObject ?: return
+        val items = result["items"] as? JsonArray ?: return
+        runCatching { listener(parseDiagnostics(items)) }
+    }
+
+    private fun parseDiagnostics(list: JsonArray): List<LspDiagnostic> {
+        val text = lastText
+        return list.mapNotNull { element ->
             val item = element as? JsonObject ?: return@mapNotNull null
             val message = item["message"]?.jsonPrimitive?.contentOrNull
                 ?.replace("\n", " ")
@@ -459,8 +478,8 @@ class LspSession private constructor(
             }
             LspDiagnostic(message, severity, start, end)
         }
-        runCatching { listener(result) }
     }
+
 
     fun close() {
         if (closed) return
@@ -579,6 +598,8 @@ class LspSession private constructor(
             FileLogger.w(TAG, "语言服务初始化被拒: ${server.key}")
             return false
         }
+        val capabilities = (response["result"] as? JsonObject)?.get("capabilities") as? JsonObject
+        supportsPullDiagnostics = capabilities?.get("diagnosticProvider") != null
         runCatching {
             send(buildJsonObject { put("jsonrpc", "2.0"); put("method", "initialized"); put("params", JsonObject(emptyMap())) })
         }.onFailure { return false }

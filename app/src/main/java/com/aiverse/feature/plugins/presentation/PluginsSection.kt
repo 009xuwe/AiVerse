@@ -927,7 +927,8 @@ internal fun PluginDetailSection(
     overlayGranted: Boolean = false,
     onSetOverlayGranted: (Boolean) -> Unit = {},
     backupGranted: Boolean = false,
-    onSetBackupGranted: (Boolean) -> Unit = {}
+    onSetBackupGranted: (Boolean) -> Unit = {},
+    onInstallLanguageServers: () -> Unit = {}
 ) {
     val t = LocalUIDensityTokens.current
     val languageTag = currentLanguageTag()
@@ -974,7 +975,8 @@ internal fun PluginDetailSection(
                     overlayGranted = overlayGranted,
                     onSetOverlayGranted = onSetOverlayGranted,
                     backupGranted = backupGranted,
-                    onSetBackupGranted = onSetBackupGranted
+                    onSetBackupGranted = onSetBackupGranted,
+                    onInstallLanguageServers = onInstallLanguageServers
                 )
             } else {
                 // Tab 1: 插件自己的专属 WebView 配置页面
@@ -1009,7 +1011,8 @@ private fun PluginNativeConfigContent(
     overlayGranted: Boolean = false,
     onSetOverlayGranted: (Boolean) -> Unit = {},
     backupGranted: Boolean = false,
-    onSetBackupGranted: (Boolean) -> Unit = {}
+    onSetBackupGranted: (Boolean) -> Unit = {},
+    onInstallLanguageServers: () -> Unit = {}
 ) {
     val t = LocalUIDensityTokens.current
     val manifest = plugin.manifest
@@ -1063,6 +1066,33 @@ private fun PluginNativeConfigContent(
                     onCheckedChange = onToggleEnabled,
                     enabled = plugin.manifest != null && plugin.content != null
                 )
+            }
+        }
+
+        val installable = plugin.content?.languageServers.orEmpty().filter { !it.install.isNullOrEmpty() }
+        if (installable.isNotEmpty()) {
+            SettingsGroupHeader(text = "语言服务")
+            SettingsGroup {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = Spacing.lg, vertical = t.listCellPaddingVertical),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "安装语言服务",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = installable.joinToString("、") { it.localId },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    TextButton(onClick = onInstallLanguageServers) { Text("安装") }
+                }
             }
         }
 
