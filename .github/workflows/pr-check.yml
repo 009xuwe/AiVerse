@@ -16,8 +16,8 @@ on:
   # 只对会进编译/脚本校验的路径生效：纯文档（docs-site、docs、README、*.md 公告）
   # 与 data/art 之类产物目录不再触发，省 CI 额度，也不占 PR 的检查位。
   pull_request:
-    branches: [main]
-    types: [opened, synchronize, reopened]
+    # 不限 base：栈式 PR（base 指向别的分支）也要跑单测与构建。
+    types: [opened, synchronize, reopened, edited]
     paths:
       # 三个 Gradle module 的源码与资源
       - 'app/**'
