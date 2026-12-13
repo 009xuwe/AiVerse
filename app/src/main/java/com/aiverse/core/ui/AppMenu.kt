@@ -1,6 +1,7 @@
 package com.aiverse.core.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,6 +26,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
@@ -35,7 +37,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupProperties
+import com.aiverse.core.theme.LocalSurfaceGlassStyle
 import com.aiverse.core.theme.LocalUIDensityTokens
+import com.aiverse.core.theme.semanticColors
 import compose.icons.FeatherIcons
 import compose.icons.feathericons.Check
 
@@ -68,17 +72,36 @@ fun AppDropdownMenu(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val t = LocalUIDensityTokens.current
+    // 玻璃档：菜单底色交给半透明玻璃色 + 纵向渐变，边框换成配套的淡描边；
+    // 弹层浮在内容之上，底下的页面会从半透明底色里透出来，形成磨砂菜单。
+    val glass = LocalSurfaceGlassStyle.current
+    val glassSurface = MaterialTheme.semanticColors.surfaceGlass
     DropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismissRequest,
-        modifier = modifier,
+        modifier = if (glass) {
+            modifier.background(
+                Brush.verticalGradient(
+                    listOf(
+                        glassSurface.copy(alpha = (glassSurface.alpha * 0.92f).coerceAtLeast(0.55f)),
+                        glassSurface
+                    )
+                )
+            )
+        } else {
+            modifier
+        },
         offset = offset,
         properties = PopupProperties(focusable = true, dismissOnBackPress = true),
         shape = RoundedCornerShape(t.cardCorner),
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = if (glass) Color.Transparent else MaterialTheme.colorScheme.surface,
         tonalElevation = 0.dp,
-        shadowElevation = t.elevationMd,
-        border = BorderStroke(t.scale(1), MaterialTheme.colorScheme.outlineVariant)
+        shadowElevation = if (glass) t.elevationSm else t.elevationMd,
+        border = BorderStroke(
+            t.scale(1),
+            if (glass) MaterialTheme.semanticColors.surfaceGlassBorder
+            else MaterialTheme.colorScheme.outlineVariant
+        )
     ) {
         CompositionLocalProvider(
             LocalMenuItemLeadingSlot provides leadingIconSlot,

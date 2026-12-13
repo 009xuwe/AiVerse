@@ -91,6 +91,8 @@ import com.aiverse.core.ui.AppSwitch
 import com.aiverse.core.ui.AppTextField
 import com.aiverse.core.ui.ListSelectionState
 import com.aiverse.core.ui.SelectionToggleAction
+import com.aiverse.core.ui.glassTopBarContainer
+import com.aiverse.core.ui.glassTopBarSurface
 import com.aiverse.core.ui.pageEnter
 import com.aiverse.core.ui.pageExit
 import com.aiverse.core.util.LogLevel
@@ -821,21 +823,23 @@ fun SettingsScreen(
                     .fillMaxHeight()
                     .background(settingsPageBackground())
             ) {
-                TopAppBar(
-                    title = { Text(stringResource(R.string.settings_title)) },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = settingsPageBackground(),
-                        titleContentColor = MaterialTheme.colorScheme.onBackground
-                    ),
-                    navigationIcon = {
-                        IconButton(onClick = onNavigateBack) {
-                            Icon(
-                                FeatherIcons.ArrowLeft,
-                                contentDescription = stringResource(R.string.common_back)
-                            )
+                Box(modifier = Modifier.glassTopBarSurface()) {
+                    TopAppBar(
+                        title = { Text(stringResource(R.string.settings_title)) },
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = glassTopBarContainer(settingsPageBackground()),
+                            titleContentColor = MaterialTheme.colorScheme.onBackground
+                        ),
+                        navigationIcon = {
+                            IconButton(onClick = onNavigateBack) {
+                                Icon(
+                                    FeatherIcons.ArrowLeft,
+                                    contentDescription = stringResource(R.string.common_back)
+                                )
+                            }
                         }
-                    }
-                )
+                    )
+                }
                 menuBody()
             }
             VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -1032,9 +1036,10 @@ fun SettingsScreen(
                     )
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = settingsPageBackground(),
+                    containerColor = glassTopBarContainer(settingsPageBackground()),
                     titleContentColor = MaterialTheme.colorScheme.onBackground
                 ),
+                modifier = Modifier.glassTopBarSurface(),
                 navigationIcon = {
                     // 大屏一级分区页不给返回箭头：左栏菜单随时可切，退出设置的入口在左栏顶部。
                     if (!expanded || parentSection != null) {
