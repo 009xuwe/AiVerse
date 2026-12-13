@@ -274,6 +274,29 @@ data class PluginCompletion(
     }
 }
 
+/** 插件声明的本地语言服务；命令与安装命令在解析清单时已按安全规则校验过。 */
+data class PluginLanguageServer(
+    val pluginId: String,
+    val localId: String,
+    val name: LocalizedText,
+    val pluginVersion: String,
+    val languageId: String,
+    val extensions: List<String>,
+    val filenames: List<String>,
+    val command: List<String>,
+    val install: List<String>?,
+    val initializationOptions: JsonObject?,
+    val settings: JsonObject
+) {
+    val key: String get() = pluginContributionName(pluginId, localId)
+
+    fun matches(path: String): Boolean {
+        val fileName = path.substringAfterLast('/')
+        if (fileName in filenames) return true
+        val extension = fileName.substringAfterLast('.', "").lowercase()
+        return extension.isNotEmpty() && extension in extensions
+    }
+}
 
 data class PluginContent(
     val icon: PluginIcon? = null,
@@ -294,6 +317,7 @@ data class PluginContent(
     val configPage: PluginPage? = null,
     val languages: List<PluginLanguage> = emptyList(),
     val completions: List<PluginCompletion> = emptyList(),
+    val languageServers: List<PluginLanguageServer> = emptyList()
 )
 
 sealed interface ContentLoadResult {
@@ -352,6 +376,21 @@ object PluginContentLoader {
         }
         val completions = manifest.completions.mapNotNull { completion ->
             loadCompletion(dir, manifest, completion, errors)
+        }
+        val languageServers = manifest.languageServers.map { server ->
+            PluginLanguageServer(
+                pluginId = manifest.id,
+                localId = server.id,
+                name = server.name,
+                pluginVersion = manifest.version.toString(),
+                languageId = server.languageId,
+                extensions = server.extensions,
+                filenames = server.filenames,
+                command = server.command,
+                install = server.install,
+                initializationOptions = server.initializationOptions,
+                settings = server.settings
+            )
         }
         val configPage = manifest.configPage?.let {
             loadConfigPage(dir, manifest.id, manifest.version.toString(), it, errors)
@@ -414,7 +453,8 @@ object PluginContentLoader {
                     modelAccess = modelAccess,
                     configPage = configPage,
                     languages = languages,
-                    completions = completions
+                    completions = completions,
+                    languageServers = languageServers
                 )
             )
         } else {

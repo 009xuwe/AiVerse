@@ -72,6 +72,9 @@ import com.aiverse.core.theme.Spacing
 import com.aiverse.core.util.LineDiff
 import com.aiverse.feature.editor.data.EditorSettings
 import com.aiverse.feature.editor.domain.TextMateSetup
+import com.aiverse.feature.editor.domain.lsp.LspCompletionLanguage
+import com.aiverse.feature.editor.domain.lsp.LspDiagnostic
+import com.aiverse.feature.editor.domain.lsp.LspSessionRef
 import com.aiverse.feature.editor.presentation.component.MarkdownPreviewWebView
 import com.aiverse.feature.plugins.domain.PluginUiSlots
 import com.aiverse.feature.plugins.domain.newmodel.PluginUiEntry
@@ -95,10 +98,14 @@ import io.github.rosemoe.sora.event.ContentChangeEvent
 import io.github.rosemoe.sora.event.ScrollEvent
 import io.github.rosemoe.sora.event.SelectionChangeEvent
 import io.github.rosemoe.sora.langs.textmate.TextMateColorScheme
+import io.github.rosemoe.sora.event.LongPressEvent
+import io.github.rosemoe.sora.lang.diagnostic.DiagnosticDetail
+import io.github.rosemoe.sora.lang.diagnostic.DiagnosticRegion
 import io.github.rosemoe.sora.langs.textmate.TextMateLanguage
 import io.github.rosemoe.sora.langs.textmate.registry.ThemeRegistry
 import io.github.rosemoe.sora.text.UndoManager
 import io.github.rosemoe.sora.widget.CodeEditor
+import io.github.rosemoe.sora.widget.component.EditorAutoCompletion
 import io.github.rosemoe.sora.widget.schemes.EditorColorScheme
 import kotlin.math.abs
 
@@ -157,6 +164,8 @@ fun CodeEditorScreen(
     var editorBackground by remember { mutableStateOf<Color?>(null) }
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val saving by viewModel.saving.collectAsStateWithLifecycle()
+    val lspDiagnostics by viewModel.lspDiagnostics.collectAsStateWithLifecycle()
+    val lspInspect by viewModel.lspInspect.collectAsStateWithLifecycle()
 
     // 编辑器选区（editor.selection.menu）：选中文本与行号范围（1 基）；清空时隐藏插件入口。
     var selectionText by remember { mutableStateOf("") }
@@ -412,7 +421,11 @@ fun CodeEditorScreen(
                             canUndo = undo
                             canRedo = redo
                             dirty = changed
-                        }
+                        },
+                        onEditorTextChanged = viewModel::onEditorTextChanged,
+                        lspSessionRef = viewModel.lspSessionRef,
+                        diagnostics = lspDiagnostics,
+                        onLongPress = viewModel::inspectAt
                     )
                 }
                 if (!previewMode && selectionText.isNotEmpty() && editorSelectionEntries.isNotEmpty()) {
@@ -459,6 +472,32 @@ fun CodeEditorScreen(
                 HintText(s.detail ?: stringResource(R.string.editor_load_failed))
             }
         }
+    }
+
+    lspInspect?.let { inspect ->
+        AlertDialog(
+            onDismissRequest = viewModel::dismissInspect,
+            title = { Text("语言服务") },
+            text = {
+                Column {
+                    inspect.hover?.let { text ->
+                        Text(text, style = MaterialTheme.typography.bodySmall)
+                    }
+                    inspect.definitions.forEachIndexed { index, location ->
+                        TextButton(onClick = {
+                            // 跳到定义：行是 0 基，光标列是 1 基。
+                            editorRef.value?.setSelection(location.line, location.character)
+                            viewModel.dismissInspect()
+                        }) {
+                            Text("跳到定义 ${index + 1}：第 ${location.line + 1} 行")
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = viewModel::dismissInspect) { Text("关闭") }
+            }
+        )
     }
 
     if (showUnsavedDialog) {
@@ -604,7 +643,11 @@ private fun EditorSurface(
     onBackgroundResolved: (Color) -> Unit,
     onCursorChanged: (line: Int, column: Int) -> Unit,
     onSelectionChanged: (text: String, lineStart: Int, lineEnd: Int) -> Unit,
-    onContentChanged: (canUndo: Boolean, canRedo: Boolean, dirty: Boolean) -> Unit
+    onContentChanged: (canUndo: Boolean, canRedo: Boolean, dirty: Boolean) -> Unit,
+    onEditorTextChanged: (String) -> Unit,
+    lspSessionRef: LspSessionRef?,
+    diagnostics: List<LspDiagnostic>,
+    onLongPress: (line: Int, column: Int) -> Unit
 ) {
     // 与实际渲染出的 Compose 主题保持一致，而非跟随系统设置——应用内可单独切换主题。
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
@@ -612,6 +655,24 @@ private fun EditorSurface(
     // sora 的语法分析在后台线程跑，首帧必然还没上色。用一次渐显护住这段窗口，
     // 把「先纯文本后突然上色」的跳变变成内容渐现。
     var revealed by remember(state.content) { mutableStateOf(false) }
+    // 语言服务的诊断画成波浪线：换文件、会话关闭或结果更新时整组重画。
+    LaunchedEffect(diagnostics, editorRef.value) {
+        val editor = editorRef.value ?: return@LaunchedEffect
+        val container = editor.diagnostics ?: return@LaunchedEffect
+        container.reset()
+        if (diagnostics.isEmpty()) return@LaunchedEffect
+        val length = editor.text.length
+        val regions = diagnostics.mapNotNull { item ->
+            val end = item.endOffset.coerceAtMost(length)
+            val start = item.startOffset.coerceAtMost(end)
+            if (end <= start) {
+                null
+            } else {
+                DiagnosticRegion(start, end, item.severity.toShort(), 0L, DiagnosticDetail(item.message))
+            }
+        }
+        if (regions.isNotEmpty()) container.addDiagnostics(regions)
+    }
     LaunchedEffect(state.content) { revealed = true }
     val contentAlpha by animateFloatAsState(
         targetValue = if (revealed) 1f else 0f,
@@ -654,10 +715,17 @@ private fun EditorSurface(
                 applyThemedBackground(this, themeSurface)
                 applyLineNumberBackground(this, dark)
                 state.scopeName?.let { scope ->
+                    val lspRef = lspSessionRef
+                    val baseLanguage = TextMateLanguage.create(scope, false).apply {
+                        // 插件补全词表随文档一起下发，挂在语言实例上即可参与补全。
+                        setCompleterKeywords(state.completionWords.toTypedArray())
+                    }
+                    // 有本地语言服务的文件包一层：词表补全保留，语义候选追加在后面。
                     setEditorLanguage(
-                        TextMateLanguage.create(scope, false).apply {
-                            // 插件补全词表随文档一起下发，挂在语言实例上即可参与补全。
-                            setCompleterKeywords(state.completionWords.toTypedArray())
+                        if (lspRef != null && state.lspAvailable) {
+                            LspCompletionLanguage(baseLanguage) { lspRef.current }
+                        } else {
+                            baseLanguage
                         }
                     )
                 }
@@ -667,6 +735,8 @@ private fun EditorSurface(
                 subscribeAlways(ContentChangeEvent::class.java) {
                     // UndoManager 先改文本、后移动栈指针，事件回调里同帧读 canUndo/canRedo 拿到的
                     // 是移动前的旧值（撤销后重做键不亮、撤销到底后撤销键仍亮），延后一帧才准。
+                    // 只有会话就绪才取全文：否则每次输入都白复制一遍文档。
+                    lspSessionRef?.current?.let { onEditorTextChanged(editorView.text.toString()) }
                     editorView.post {
                         val baseline = baselineText.value
                         val text = editorView.text
@@ -675,6 +745,14 @@ private fun EditorSurface(
                             editorView.canRedo(),
                             text.length != baseline.length || text.toString() != baseline
                         )
+                    }
+                }
+                subscribeAlways(LongPressEvent::class.java) {
+                    // 长按不拦截默认选词，只额外问一次语言服务：有悬停说明或定义就弹窗。
+                    // 位置取光标所在行列（sora 的 LongPressEvent 不暴露坐标），长按会先把光标落到按下的位置。
+                    if (lspSessionRef != null) {
+                        val at = editorView.cursor
+                        onLongPress(at.leftLine, at.leftColumn + 1)
                     }
                 }
                 subscribeAlways(SelectionChangeEvent::class.java) {
@@ -713,9 +791,19 @@ private fun EditorSurface(
     // 深浅主题切换时重设配色，而非重建编辑器——保住未保存内容与撤销栈。
     val editor = editorRef.value
     // 补全词表会在切换文件/插件启停后变化，语言实例是复用的，这里同步刷新一次。
+    // 有本地语言服务时编辑器挂的是包装层，也要能刷到底层 TextMate 上。
     LaunchedEffect(state.completionWords, editor) {
-        (editor?.editorLanguage as? TextMateLanguage)
-            ?.setCompleterKeywords(state.completionWords.toTypedArray())
+        val words = state.completionWords.toTypedArray()
+        when (val language = editor?.editorLanguage) {
+            is LspCompletionLanguage -> language.setCompleterKeywords(words)
+            is TextMateLanguage -> language.setCompleterKeywords(words)
+            else -> Unit
+        }
+    }
+    // 设置里的「代码补全」开关：关掉后 sora 不再自动弹候选。
+    LaunchedEffect(settings.completionEnabled, editor) {
+        editor ?: return@LaunchedEffect
+        editor.getComponent(EditorAutoCompletion::class.java).isEnabled = settings.completionEnabled
     }
     LaunchedEffect(dark, themeSurface, editor) {
         editor ?: return@LaunchedEffect
