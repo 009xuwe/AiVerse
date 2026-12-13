@@ -663,7 +663,7 @@ object PluginManifestParser {
         }
 
         /**
-         * 扩展名列表。[allowEmpty] 为 true 时空数组合法：语法、词表允许只用文件名匹配，
+         * 扩展名列表。[allowEmpty] 为 true 时空数组合法：语法、词表、语言服务允许只用文件名匹配，
          * 「至少一个匹配条件」由调用方另行校验。
          */
         private fun readExtensions(raw: JsonElement?, path: String, allowEmpty: Boolean = false): List<String>? {
@@ -773,7 +773,7 @@ object PluginManifestParser {
                 val name = if (nameRaw != null) parseLocalized(nameRaw, "$itemPath.name", MAX_NAME) else null
                 val languageId = item["languageId"]?.stringOrNull()
                     ?.takeIf { LANGUAGE_SERVER_LANGUAGE_ID.matches(it) }
-                val extensions = readExtensions(item["extensions"], "$itemPath.extensions")
+                val extensions = readExtensions(item["extensions"], "$itemPath.extensions", allowEmpty = true)
                 val filenames = readFilenames(item["filenames"], "$itemPath.filenames")
                 val command = readLanguageServerCommand(item["command"], "$itemPath.command")
                 val initializationOptions = item["initializationOptions"]?.let {
