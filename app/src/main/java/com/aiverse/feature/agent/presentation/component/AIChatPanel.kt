@@ -236,12 +236,34 @@ private const val SCROLL_TO_BOTTOM_ICON_SIZE_DP = 20
 private const val SCROLL_TO_BOTTOM_BORDER_DP = 1
 
 /**
- * 会话流末尾恒久挂载的尾部 item 数：__error_trailing__ / __permission__ / __question__ /
- * __plan__ / __active__:<tailKind>。它们与 itemsIndexed(chatItems) 一起构成 LazyColumn 的全部 item，
- * 故列表实际 item 数恒为 chatItems.size + 本值。回底按钮的门槛判定据此校验 totalItemsCount，
- * 在此挂新尾部 item 时必须同步本值。
+ * 会话流末尾恒久挂载的固定尾部 item 的 key。它们与 itemsIndexed(chatItems)、
+ * 以及活动尾部 __active__:<tailKind> 一起构成 LazyColumn 的全部 item。
+ *
+ * 这些 key 同时用于 item(key = …) 与总数校验，新增尾部面板只加这里的常量即可，
+ * 不会再出现「列表多了一项、计数没跟上」的回归（#649：加入 __picker__ 后回底按钮失效）。
  */
-private const val TRAILING_ITEM_COUNT = 5
+private const val TRAILING_KEY_ERROR = "__error_trailing__"
+private const val TRAILING_KEY_PERMISSION = "__permission__"
+private const val TRAILING_KEY_QUESTION = "__question__"
+private const val TRAILING_KEY_PICKER = "__picker__"
+private const val TRAILING_KEY_PLAN = "__plan__"
+
+/** 活动尾部（按当前 tailKind 变化的那个 item）的 key 前缀。 */
+private const val TRAILING_KEY_ACTIVE_PREFIX = "__active__:"
+
+private val TRAILING_FIXED_KEYS = listOf(
+    TRAILING_KEY_ERROR,
+    TRAILING_KEY_PERMISSION,
+    TRAILING_KEY_QUESTION,
+    TRAILING_KEY_PICKER,
+    TRAILING_KEY_PLAN
+)
+
+/**
+ * LazyColumn 里 chatItems 之后的 item 总数（固定尾部 + 活动尾部）。
+ * 回底按钮的门槛判定据此校验 totalItemsCount；由上面两张表推导，不再手写数字。
+ */
+private val TRAILING_ITEM_COUNT = TRAILING_FIXED_KEYS.size + 1
 
 /** 连续新消息的入场错开间隔（ms）与总上限：一次插入很多卡片时不能让最后一张等好几秒。 */
 private const val MESSAGE_ENTRY_STAGGER_MS = 90L
@@ -2464,7 +2486,7 @@ fun AIChatPanel(
                         // 渲染在当前会话消息流末尾，同样可折叠/复制/关闭（Issue #55）。
                         // item 恒久挂载、内容用 AnimatedVisibility 增删，避免 totalItemsCount 突变导致视口上跳。
                         val unattachedErrorText = unattachedErrors[currentSessionId]
-                        item(key = "__error_trailing__", contentType = "trailingError") {
+                        item(key = TRAILING_KEY_ERROR, contentType = "trailingError") {
                             val lastErrorText = rememberLastNonNull(unattachedErrorText)
                             androidx.compose.animation.AnimatedVisibility(
                                 visible = unattachedErrorText != null,
@@ -2489,7 +2511,7 @@ fun AIChatPanel(
                         // item 恒久挂载、内容用 AnimatedVisibility 增删：totalItemsCount 不突增突减，
                         // 不会把 firstVisibleItemIndex 向下 clamp 导致视口上跳（与尾巴 item 同一考虑）。
                         // 非阻塞展示（StatusBanner / UploadingBanner / 待办 / 数据面板）仍留在底部悬浮层，不动。
-                        item(key = "__permission__", contentType = "blockingPanel") {
+                        item(key = TRAILING_KEY_PERMISSION, contentType = "blockingPanel") {
                             val permissionForPanel = rememberLastNonNull(pendingPermission)
                             androidx.compose.animation.AnimatedVisibility(
                                 visible = pendingPermission != null,
@@ -2507,7 +2529,7 @@ fun AIChatPanel(
                                 }
                             }
                         }
-                        item(key = "__question__", contentType = "blockingPanel") {
+                        item(key = TRAILING_KEY_QUESTION, contentType = "blockingPanel") {
                             // pendingQuestion 已由 ViewModel 按 currentSessionId 过滤（当前会话队首问题）。
                             // 显示内容按 question.id 去重（[rememberLastNonNullKeyed]），
                             // 避免 resolve 后的退出动画期间快速写入下一道问题时复用旧内容反复弹。
@@ -2554,7 +2576,7 @@ fun AIChatPanel(
                                 }
                             }
                         }
-                        item(key = "__picker__", contentType = "blockingPanel") {
+                        item(key = TRAILING_KEY_PICKER, contentType = "blockingPanel") {
                             val pickerForPanel = rememberLastNonNull(pendingPicker)
                             androidx.compose.animation.AnimatedVisibility(
                                 visible = pendingPicker != null,
@@ -2585,7 +2607,7 @@ fun AIChatPanel(
                                 }
                             }
                         }
-                        item(key = "__plan__", contentType = "blockingPanel") {
+                        item(key = TRAILING_KEY_PLAN, contentType = "blockingPanel") {
                             val planApprovalSessionTitle by viewModel.pendingPlanApprovalSessionTitle
                                 .collectAsStateWithLifecycle()
                             val planForPanel = rememberLastNonNull(planApproval)
@@ -2639,7 +2661,7 @@ fun AIChatPanel(
                         // messageId 会被换新，旧项消失、新项在它位置插入，沿用旧测量会把这条状态提示
                         // 永久卡在列表底部，直到页面重建才恢复。把 tailKind 编进 key/contentType，
                         // 状态一变就重建该节点。
-                        item(key = "__active__:$tailKind", contentType = "tail:$tailKind") {
+                        item(key = TRAILING_KEY_ACTIVE_PREFIX + tailKind, contentType = "tail:$tailKind") {
                             Column {
                                 if (showReasoning) {
                                     // 流式实时：默认收起，折叠行跟着正在写的那一行滚动；点开看全文
