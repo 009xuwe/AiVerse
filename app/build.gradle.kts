@@ -197,7 +197,8 @@ android {
     externalNativeBuild {
         cmake {
             path = file("src/main/cpp/CMakeLists.txt")
-            arguments("-DGH_PROXY_INC_DIR=${ghProxySecretIncDir.absolutePath}")
+            // arguments 是只读列表属性，不是函数：直接 add 即可。
+            arguments.add("-DGH_PROXY_INC_DIR=${ghProxySecretIncDir.absolutePath}")
         }
     }
 
