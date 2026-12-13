@@ -8,6 +8,13 @@
 -keepattributes InnerClasses
 -keepattributes SourceFile,LineNumberTable        # 保留崩溃栈行号
 
+# ---- JNI ----
+# native 方法靠 JNI 名字和类名反射绑定，R8 改名后 loadLibrary 找不到符号直接崩。
+-keepclasseswithmembernames,includedescriptorclasses class * {
+    native <methods>;
+}
+-keep class com.aiverse.core.net.GhProxy { *; }
+
 # ---- Retrofit + OkHttp ----
 # Retrofit 通过反射读取 API 接口方法的注解，必须保留接口与签名。
 -keep,allowobfuscation,allowshrinking interface retrofit2.Call

@@ -55,6 +55,7 @@ import com.aiverse.core.ui.RoleAvatar
 import com.aiverse.core.util.truncateToUtf8Bytes
 import com.aiverse.feature.agent.domain.model.AvatarKind
 import com.aiverse.feature.agent.domain.model.Role
+import com.aiverse.feature.agent.domain.role.CharacterCardCodec
 import com.aiverse.feature.agent.domain.prompt.PromptFragment
 import com.aiverse.feature.settings.presentation.RoleEditorViewModel
 import com.aiverse.feature.settings.presentation.RoleSaveState
@@ -73,7 +74,8 @@ import kotlinx.coroutines.withContext
  * 角色新建/编辑页：自带顶栏（返回 + 右上角保存），与 [PromptEditorScreen] 一致，不能嵌进设置页的 Scaffold。
  *
  * 名称按 UTF-8 字节数限制（[Role.NAME_MAX_BYTES]，约中文 8 字 / 英文 24 字），顶栏胶囊自带省略；
- * 身份 Prompt 可导入 .md/.txt（正文写入身份，前导 `<!-- 描述 -->` 提取为简介）；头像分
+ * 身份 Prompt 可导入 .md/.txt（正文写入身份，前导 `<!-- 描述 -->` 提取为简介），
+ * 也可直接导入酒馆角色卡（JSON / PNG，V1/V2/V3 均可，字段按小标题并入身份正文）；头像分
  * Emoji / 图片 / 无三种，Emoji 存字符、图片可手填 URL/路径或从相册选择（存本地路径）。
  * 保存走 [RoleEditorViewModel] 落库。
  */
@@ -124,15 +126,29 @@ internal fun RoleEditorScreen(
             val imported = withContext(Dispatchers.IO) {
                 runCatching {
                     val resolver = context.contentResolver
-                    val text = resolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                    val bytes = resolver.openInputStream(uri)?.use { it.readBytes() }
                     val fileName = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
                         ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
-                    text to fileName
+                    bytes to fileName
                 }
             }.getOrNull()
-            val text = imported?.first
+            val bytes = imported?.first
             val fileName = imported?.second
-            if (text.isNullOrBlank()) {
+            val text = bytes?.toString(Charsets.UTF_8)
+            // 先按酒馆角色卡解析（JSON 或内嵌卡片的 PNG），识别不了再退回 md/txt 正文导入。
+            val card = bytes?.let { raw ->
+                if (CharacterCardCodec.looksLikeCard(raw, fileName)) {
+                    runCatching { CharacterCardCodec.parse(raw, fileName) }.getOrNull()
+                } else {
+                    null
+                }
+            }
+            if (card != null) {
+                name = card.name.truncateToUtf8Bytes(Role.NAME_MAX_BYTES)
+                description = card.description
+                identityPrompt = card.identityPrompt
+                tagsText = card.tags.joinToString(", ")
+            } else if (text.isNullOrBlank()) {
                 Toast.makeText(context, R.string.roles_import_failed, Toast.LENGTH_SHORT).show()
             } else {
                 if (name.isBlank()) {
@@ -260,7 +276,15 @@ internal fun RoleEditorScreen(
                 ) {
                     TextButton(
                         onClick = {
-                            importLauncher.launch(arrayOf("text/markdown", "text/plain", "application/octet-stream"))
+                            importLauncher.launch(
+                                arrayOf(
+                                    "text/markdown",
+                                    "text/plain",
+                                    "application/json",
+                                    "image/png",
+                                    "application/octet-stream"
+                                )
+                            )
                         }
                     ) {
                         Icon(

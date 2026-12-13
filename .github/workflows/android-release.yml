@@ -73,6 +73,12 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      # native 密钥库要编 so：镜像自带就跳过，缺了现装（版本与 app/build.gradle.kts 的 ndkVersion 对齐）。
+      - name: 确保 NDK 可用
+        run: |
+          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          [ -d "$SDK/ndk/27.0.12077973" ] || yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.0.12077973" > /dev/null
+
       - name: 还原 release 签名（从仓库 Secrets 注入，不写进代码/仓库）
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -141,6 +147,12 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+
+      # native 密钥库要编 so：镜像自带就跳过，缺了现装（版本与 app/build.gradle.kts 的 ndkVersion 对齐）。
+      - name: 确保 NDK 可用
+        run: |
+          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          [ -d "$SDK/ndk/27.0.12077973" ] || yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.0.12077973" > /dev/null
 
       # matrix 各 runner 独立环境，需各自还原签名密钥（与 prepare 一致，不入库）。
       - name: 还原 release 签名（从仓库 Secrets 注入）
