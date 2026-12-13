@@ -26,7 +26,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
@@ -72,36 +71,21 @@ fun AppDropdownMenu(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val t = LocalUIDensityTokens.current
-    // 玻璃档：菜单底色交给半透明玻璃色 + 纵向渐变，边框换成配套的淡描边；
-    // 弹层浮在内容之上，底下的页面会从半透明底色里透出来，形成磨砂菜单。
+    // 玻璃档：菜单改成液态玻璃底板（半透明 + 斜向镜面高光 + 亮边），
+    // 边框与底色都交给它画，M3 这边只保留形状与阴影。
     val glass = LocalSurfaceGlassStyle.current
-    val glassSurface = MaterialTheme.semanticColors.surfaceGlass
+    val menuShape = RoundedCornerShape(t.cardCorner)
     DropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismissRequest,
-        modifier = if (glass) {
-            modifier.background(
-                Brush.verticalGradient(
-                    listOf(
-                        glassSurface.copy(alpha = (glassSurface.alpha * 0.92f).coerceAtLeast(0.55f)),
-                        glassSurface
-                    )
-                )
-            )
-        } else {
-            modifier
-        },
+        modifier = if (glass) modifier.liquidGlassSurface(menuShape) else modifier,
         offset = offset,
         properties = PopupProperties(focusable = true, dismissOnBackPress = true),
-        shape = RoundedCornerShape(t.cardCorner),
+        shape = menuShape,
         containerColor = if (glass) Color.Transparent else MaterialTheme.colorScheme.surface,
         tonalElevation = 0.dp,
-        shadowElevation = if (glass) t.elevationSm else t.elevationMd,
-        border = BorderStroke(
-            t.scale(1),
-            if (glass) MaterialTheme.semanticColors.surfaceGlassBorder
-            else MaterialTheme.colorScheme.outlineVariant
-        )
+        shadowElevation = t.elevationMd,
+        border = if (glass) null else BorderStroke(t.scale(1), MaterialTheme.colorScheme.outlineVariant)
     ) {
         CompositionLocalProvider(
             LocalMenuItemLeadingSlot provides leadingIconSlot,
