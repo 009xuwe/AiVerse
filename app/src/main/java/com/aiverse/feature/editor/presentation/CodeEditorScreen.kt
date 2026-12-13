@@ -331,7 +331,7 @@ fun CodeEditorScreen(
                                         contentDescription = "语言服务"
                                     )
                                 }
-                                DropdownMenu(
+                                AppDropdownMenu(
                                     expanded = showLspMenu,
                                     onDismissRequest = { showLspMenu = false }
                                 ) {
@@ -422,14 +422,17 @@ fun CodeEditorScreen(
                         }
                     }
                 )
-                HorizontalDivider(thickness = 0.5.dp)
+                HorizontalDivider(
+                    thickness = 0.5.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant
+                )
                 FileTitleBar(
                     fileName = path.substringAfterLast('/'),
                     dirty = dirty,
                     line = cursorLine,
                     column = cursorColumn
                 )
-                HorizontalDivider()
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             }
         },
         bottomBar = {
