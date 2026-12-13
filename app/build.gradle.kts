@@ -192,6 +192,15 @@ android {
     // native 密钥库要编 so：固定 NDK 版本，避免本地/CI 各用一套工具链导致产物不一致。
     ndkVersion = "27.0.12077973"
 
+    // 镜像签名密钥编进 libaiverse_secret.so：CMake 从构建期生成的字节数组读取，
+    // 运行期由 GhProxy 通过 JNI 取出。没有配置时密钥为空 → 请求直连（本地构建、fork PR）。
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            arguments("-DGH_PROXY_INC_DIR=${ghProxySecretIncDir.absolutePath}")
+        }
+    }
+
     signingConfigs {
         create("release") {
             if (keystorePropertiesFile.exists()) {
@@ -226,14 +235,6 @@ android {
         buildConfigField("String[]", "SIG_MD5_SEGMENTS", "{" + (sigSegs?.first ?: emptyList()).joinToString(",") { "\"$it\"" } + "}")
         buildConfigField("String[]", "SIG_SHA256_SEGMENTS", "{" + (sigSegs?.second ?: emptyList()).joinToString(",") { "\"$it\"" } + "}")
 
-        // 镜像签名密钥编进 libaiverse_secret.so：CMake 从构建期生成的字节数组读取，
-        // 运行期由 GhProxy 通过 JNI 取出。没有配置时密钥为空 → 请求直连（本地构建、fork PR）。
-        externalNativeBuild {
-            cmake {
-                path = file("src/main/cpp/CMakeLists.txt")
-                arguments("-DGH_PROXY_INC_DIR=${ghProxySecretIncDir.absolutePath}")
-            }
-        }
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
