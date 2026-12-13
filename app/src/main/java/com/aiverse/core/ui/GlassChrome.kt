@@ -2,8 +2,20 @@ package com.aiverse.core.ui
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.GraphicsLayer
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.drawLayer
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -52,3 +64,54 @@ fun glassTopBarActive(): Boolean = LocalSurfaceGlassStyle.current
 @Composable
 fun glassTopBarContainer(fallback: Color): Color =
     if (LocalSurfaceGlassStyle.current) Color.Transparent else fallback
+
+/**
+ * 顶栏真实背景模糊用的离屏层：内容画一遍到 [source]，顶栏再把 [source] 模糊后垫在自己下面。
+ *
+ * 之所以要单独录一层：Compose 没法直接读"我背后画了什么"，只能让内容自己录一份，
+ * 顶栏按同一坐标重放，模糊后的采样位置才和真实滚动内容对得上。
+ */
+@Composable
+fun rememberGlassBackdropSource(): GraphicsLayer = rememberGraphicsLayer()
+
+/** 模糊采样的中间层，和 [rememberGlassBackdropSource] 配对使用。 */
+@Composable
+fun rememberGlassBackdropSample(): GraphicsLayer = rememberGraphicsLayer()
+
+/** 内容绘制时顺带把这一份录进 [source]；[enabled] 为 false 时完全不加开销。 */
+fun Modifier.glassBackdropRecord(source: GraphicsLayer, enabled: Boolean): Modifier =
+    if (!enabled) {
+        this
+    } else {
+        drawWithContent {
+            // 显式给出尺寸：离屏层要按当前这块区域建，不能落到默认的空尺寸上。
+            val target = IntSize(size.width.toInt(), size.height.toInt())
+            source.record(this, layoutDirection, target) {
+                this@drawWithContent.drawContent()
+            }
+            drawLayer(source)
+        }
+    }
+
+/**
+ * 顶栏底板下垫一层对背景内容的真实高斯模糊：[source] 先从录好的内容层拷到 [sample]，
+ * 给 [sample] 挂上模糊再把顶栏这块区域裁出来画。顶栏本身随后由 [glassTopBarSurface] 着色。
+ */
+@Composable
+fun Modifier.glassTopBarBlur(
+    source: GraphicsLayer,
+    sample: GraphicsLayer,
+    radius: Dp,
+    enabled: Boolean
+): Modifier {
+    if (!enabled) return this
+    val radiusPx = with(LocalDensity.current) { radius.toPx() }
+    val effect = remember(radiusPx) { BlurEffect(radiusPx, radiusPx, TileMode.Clamp) }
+    return drawWithContent {
+        sample.renderEffect = effect
+        val target = IntSize(size.width.toInt(), size.height.toInt())
+        sample.record(this, layoutDirection, target) { drawLayer(source) }
+        clipRect(right = size.width, bottom = size.height) { drawLayer(sample) }
+        drawContent()
+    }
+}

@@ -5,6 +5,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.net.Uri
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -74,6 +76,10 @@ class BackgroundSettingsRepository @Inject constructor(
         private const val JPEG_QUALITY = 85
 
         private val IMAGE_PATH_KEY = stringPreferencesKey("background_image_path")
+        /** 设置页专用背景图：null 表示沿用聊天页那张。 */
+        private val SETTINGS_IMAGE_PATH_KEY = stringPreferencesKey("settings_background_image_path")
+        /** 设置页是否也铺背景图。老用户无此键 => false，保持「只设置、不生效」的旧观感。 */
+        private val SETTINGS_BACKGROUND_ENABLED_KEY = booleanPreferencesKey("settings_background_enabled")
         private val MASK_KEY = floatPreferencesKey("background_mask")
         /** 旧版「透明度」key：仅用于把已有用户迁移到新蒙版语义的初值，不再写入。 */
         private val LEGACY_ALPHA_KEY = floatPreferencesKey("background_alpha")
@@ -91,6 +97,21 @@ class BackgroundSettingsRepository @Inject constructor(
 
     /** 当前背景图文件绝对路径；null 表示未设置。 */
     val imagePathFlow: Flow<String?> = context.backgroundDataStore.data.map { it[IMAGE_PATH_KEY] }
+
+    /** 设置页专用背景图路径；null 表示沿用聊天页那张。 */
+    val settingsImagePathFlow: Flow<String?> = context.backgroundDataStore.data.map {
+        it[SETTINGS_IMAGE_PATH_KEY]
+    }
+
+    /** 设置页是否铺背景图；缺省 false（老用户升级后观感不变）。 */
+    val settingsBackgroundEnabledFlow: Flow<Boolean> = context.backgroundDataStore.data.map {
+        it[SETTINGS_BACKGROUND_ENABLED_KEY] ?: false
+    }
+
+    /** 设置页实际要画的图：没有专用图就回落到聊天页那张。 */
+    val effectiveSettingsImagePathFlow: Flow<String?> = context.backgroundDataStore.data.map {
+        it[SETTINGS_IMAGE_PATH_KEY] ?: it[IMAGE_PATH_KEY]
+    }
 
     /** 蒙版强度（底色 overlay 不透明度，0~MAX_MASK）。 */
     val maskFlow: Flow<Float> = context.backgroundDataStore.data.map { prefs ->
@@ -118,17 +139,39 @@ class BackgroundSettingsRepository @Inject constructor(
      * 统一转 JPEG：底图不需要透明通道，且避免大 PNG 常驻内存。
      */
     suspend fun setBackgroundImage(uri: Uri) {
+        storeImage(uri, IMAGE_PATH_KEY, "backgrounds")
+    }
+
+    /** 设置页专用背景图：与聊天页分开目录存放，互不覆盖。 */
+    suspend fun setSettingsBackgroundImage(uri: Uri) {
+        storeImage(uri, SETTINGS_IMAGE_PATH_KEY, "backgrounds_settings")
+    }
+
+    /** 移除设置页专用背景图：设置页随后回落到聊天页那张。 */
+    suspend fun clearSettingsBackgroundImage() {
+        val oldPath = context.backgroundDataStore.data.first()[SETTINGS_IMAGE_PATH_KEY]
+        context.backgroundDataStore.edit { it.remove(SETTINGS_IMAGE_PATH_KEY) }
+        oldPath?.let { runCatching { File(it).delete() } }
+    }
+
+    /** 设置页是否也铺背景图；默认关，老用户升级后观感不变。 */
+    suspend fun setSettingsBackgroundEnabled(enabled: Boolean) {
+        context.backgroundDataStore.edit { it[SETTINGS_BACKGROUND_ENABLED_KEY] = enabled }
+    }
+
+    /** 把 uri 规整成 JPEG 落到 [dirName] 目录并写入 [key]，成功后返回新路径；任一步失败返回 null。 */
+    private suspend fun storeImage(uri: Uri, key: Preferences.Key<String>, dirName: String): String? {
         val bytes = withContext(Dispatchers.IO) {
             runCatching {
                 context.contentResolver.openInputStream(uri)?.use { input ->
                     input.readBytes()
                 }
             }.getOrNull()
-        } ?: return
+        } ?: return null
         val encoded = withContext(Dispatchers.IO) {
             runCatching { normalizeToJpeg(bytes) }.getOrNull()
-        } ?: return
-        val target = File(context.filesDir, "backgrounds/bg_${System.currentTimeMillis()}.jpg")
+        } ?: return null
+        val target = File(context.filesDir, "$dirName/bg_${System.currentTimeMillis()}.jpg")
         target.parentFile?.mkdirs()
         val written = withContext(Dispatchers.IO) {
             runCatching {
@@ -136,10 +179,11 @@ class BackgroundSettingsRepository @Inject constructor(
                 target.length() > 0
             }.getOrDefault(false)
         }
-        if (!written) return
-        val oldPath = context.backgroundDataStore.data.first()[IMAGE_PATH_KEY]
-        context.backgroundDataStore.edit { it[IMAGE_PATH_KEY] = target.absolutePath }
+        if (!written) return null
+        val oldPath = context.backgroundDataStore.data.first()[key]
+        context.backgroundDataStore.edit { it[key] = target.absolutePath }
         oldPath?.let { runCatching { File(it).delete() } }
+        return target.absolutePath
     }
 
     /** 移除背景：删图片文件并清路径。 */
