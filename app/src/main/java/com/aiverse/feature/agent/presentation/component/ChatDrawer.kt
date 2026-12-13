@@ -18,6 +18,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -226,10 +227,14 @@ private fun DrawerProgressIndicator(
     }
 }
 
+/** 侧栏插件列表展开后的最大高度：超出只在组内滚动，避免把角色入口挤出屏幕。 */
+private val DrawerPluginListMaxHeight = 240.dp
+
 /**
  * 侧边栏内容：顶部 Tab 切换「会话」/「文件」，底部「设置」入口卡片。
  * Tab0 为根会话列表，带子代理的会话行可就地展开；Tab1 为当前工作区的文件树。
  */
+
 @Composable
 fun ChatDrawerContent(
     sessions: List<ChatSession>,
@@ -311,6 +316,8 @@ fun ChatDrawerContent(
     // tab 与展开状态进 saveable：大屏下侧栏收起后整棵子树会离开组合（见 MainActivity 的
     // SaveableStateProvider），用 remember 存会让每次回到聊天页都重置回「会话」页。
     var selectedTab by rememberSaveable { mutableStateOf(0) }
+    // 侧栏插件入口默认折叠：插件数量不可控，展开后只占固定高度、组内滚动，不挤压会话列表。
+    var pluginsExpanded by rememberSaveable { mutableStateOf(false) }
     var isSelectionMode by rememberSaveable { mutableStateOf(false) }
     val selectedSessionIds = remember { mutableStateListOf<String>() }
     var showBatchDeleteConfirm by remember { mutableStateOf(false) }
@@ -614,18 +621,38 @@ fun ChatDrawerContent(
         }
 
         if (drawerFooterEntries.isNotEmpty()) {
-            SettingsGroup {
-                drawerFooterEntries.forEachIndexed { index, entry ->
-                    if (index > 0) SettingsDivider()
-                    SettingsRow(
-                        icon = pluginPageIcon(entry.icon),
-                        title = entry.title.resolve(pluginLanguageTag).ifBlank { entry.pluginId },
-                        onClick = {
-                            val page = entry.page
-                            if (page != null) openPluginPage(page, currentSessionId)
-                            else runPluginAction(entry, PluginEntryContext(sessionId = currentSessionId))
-                        }
+            CollapsibleGroupHeader(
+                text = stringResource(R.string.settings_plugins),
+                expanded = pluginsExpanded,
+                onToggle = { pluginsExpanded = !pluginsExpanded },
+                trailing = {
+                    Text(
+                        text = drawerFooterEntries.size.toString(),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+            )
+            if (pluginsExpanded) {
+                SettingsGroup {
+                    Column(
+                        modifier = Modifier
+                            .heightIn(max = DrawerPluginListMaxHeight)
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        drawerFooterEntries.forEachIndexed { index, entry ->
+                            if (index > 0) SettingsDivider()
+                            SettingsRow(
+                                icon = pluginPageIcon(entry.icon),
+                                title = entry.title.resolve(pluginLanguageTag).ifBlank { entry.pluginId },
+                                onClick = {
+                                    val page = entry.page
+                                    if (page != null) openPluginPage(page, currentSessionId)
+                                    else runPluginAction(entry, PluginEntryContext(sessionId = currentSessionId))
+                                }
+                            )
+                        }
+                    }
                 }
             }
         }
