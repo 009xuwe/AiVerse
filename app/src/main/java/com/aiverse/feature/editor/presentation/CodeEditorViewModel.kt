@@ -147,12 +147,12 @@ class CodeEditorViewModel @Inject constructor(
         val path = loadedPath ?: return
         context.getSharedPreferences(LSP_PREFS, 0).edit().putString("server:$path", key).apply()
         val server = LspPluginCatalog.serversFor(path).firstOrNull { it.key == key } ?: return
-        val text = (uiState.value as? EditorUiState.Success)?.content ?: return
+        val current = uiState.value as? EditorUiState.Success ?: return
+        val text = current.content
         val generation = lspGeneration.incrementAndGet()
         lspSessionRef.detach()
         _lspDiagnostics.value = emptyList()
-        _uiState.value = (uiState.value as? EditorUiState.Success)
-            ?.copy(lspAvailable = true, lspServerOptions = emptyList())
+        _uiState.value = current.copy(lspAvailable = true, lspServerOptions = emptyList())
         viewModelScope.launch(Dispatchers.IO) {
             val session = runCatching {
                 LspSession.open(containerEngine, server, path, text)
@@ -315,13 +315,13 @@ class CodeEditorViewModel @Inject constructor(
                             }.getOrNull()
                             if (session == null) {
                                 // 起不来又声明了安装命令：给出安装入口，让用户自己决定装不装。
-                                val install = server.install
+                                val install = lspServer.install
                                 if (install != null && install.isNotEmpty() &&
                                     loadGeneration == lspGeneration.get()
                                 ) {
                                     _lspInstall.value = LspInstallState(
-                                        serverKey = server.key,
-                                        serverName = server.localId,
+                                        serverKey = lspServer.key,
+                                        serverName = lspServer.localId,
                                         command = install
                                     )
                                 }
