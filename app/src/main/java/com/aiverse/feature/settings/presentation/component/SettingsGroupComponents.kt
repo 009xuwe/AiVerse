@@ -117,10 +117,28 @@ internal fun CollapsibleGroupHeader(
 }
 
 /**
- * 设置页当前是否铺了自定义背景图。铺图时卡片退成半透明，底图才能透出来；
+ * 设置页当前是否铺了自定义背景图。铺图时玻璃档卡片退成半透明，底图才能透出来；
  * 未铺图时保持原来的不透明卡片，观感与旧版完全一致。
  */
 internal val LocalSettingsBackdropActive = compositionLocalOf { false }
+
+/**
+ * 设置页卡片的底色。
+ *
+ * 只有「开了背景图 + 玻璃档」才让卡片半透明透出底图：玻璃主题本来就是磨砂语义，
+ * 半透明卡片和它的观感一致。非玻璃档（默认 HyperOS 等）页面铺的是**未模糊**的原图，
+ * 卡片再半透明就会把原图细节透进卡片四周内边距，看起来像「一层透明的内边距」，
+ * 故非玻璃档一律保持实色卡片，底图只在卡片之间与页边距露出来（issue #655）。
+ */
+@Composable
+private fun settingsCardColor(): Color {
+    val semantic = MaterialTheme.semanticColors
+    return if (LocalSettingsBackdropActive.current && LocalSurfaceGlassStyle.current) {
+        semantic.cardSurface.copy(alpha = 0.86f)
+    } else {
+        glassOr(semantic.surfaceGlass, semantic.cardSurface)
+    }
+}
 
 /** 设置页背景：统一使用语义定义的 pageBackground。 */
 @Composable
@@ -157,11 +175,7 @@ internal fun SettingsGroup(
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = t.cardShape,
-        color = if (LocalSettingsBackdropActive.current) {
-            semantic.cardSurface.copy(alpha = 0.86f)
-        } else {
-            glassOr(semantic.surfaceGlass, semantic.cardSurface)
-        },
+        color = settingsCardColor(),
         border = BorderStroke(1.dp, glassBorderOr(semantic.surfaceGlassBorder)),
         shadowElevation = elevation ?: if (LocalSurfaceGlassStyle.current && !dark) {
             0.dp
@@ -210,14 +224,7 @@ internal fun LazyGroupItem(
             .border(borderWidth, borderColor, shape)
             .clip(shape)
             .background(
-                containerColor ?: if (LocalSettingsBackdropActive.current) {
-                    MaterialTheme.semanticColors.cardSurface.copy(alpha = 0.86f)
-                } else {
-                    glassOr(
-                        MaterialTheme.semanticColors.surfaceGlass,
-                        MaterialTheme.semanticColors.cardSurface
-                    )
-                }
+                containerColor ?: settingsCardColor()
             )
     ) {
         content()
