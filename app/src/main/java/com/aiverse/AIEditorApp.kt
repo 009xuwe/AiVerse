@@ -358,6 +358,11 @@ class AIEditorApp : Application(), Configuration.Provider {
             return
         }
         super.onCreate()
+        // 镜像签名密钥：装载 libaiverse_secret.so 并用「证书指纹 + versionCode」派生。
+        // 只做一次、耗时是一次 HMAC，不联网；失败按未配置处理，镜像请求自动退回直连。
+        // 必须早于任何插件商店 / 更新检查的联网动作，所以放在 onCreate 最前。
+        com.aiverse.core.net.GhProxy.attach(this)
+
         // 全局 Coil 图片加载器：注册 GIF / 动图 / SVG 解码器（见 [buildAppImageLoader]）。
         // Coil 2.7.0 已无 CoilImageLoaderFactory 接口，改为显式 setImageLoader；此后所有未显式传
         // loader 的 `AsyncImage` / `rememberAsyncImagePainter`（头像、正文内嵌图等）都用这份带解码器的单例。
