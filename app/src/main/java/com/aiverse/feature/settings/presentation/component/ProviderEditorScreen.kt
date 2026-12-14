@@ -1694,7 +1694,8 @@ private fun FetchModelsDialog(
 ) {
     val t = LocalUIDensityTokens.current
     val context = LocalContext.current
-    val sheetState = rememberModalBottomSheetState()
+    // 半屏展开会把结果列表底部裁掉（#658），这里直接跳到全展开。
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var searchQuery by remember { mutableStateOf("") }
     var showDebugSheet by remember { mutableStateOf(false) }
     var showAddAllConfirm by remember { mutableStateOf(false) }
@@ -1794,26 +1795,25 @@ private fun FetchModelsDialog(
                                 item(key = "header_$brandKey") {
                                     SettingsGroupHeader("${brandDisplayName(context, brandKey)} (${models.size})")
                                 }
-                                item(key = "card_$brandKey") {
-                                    SettingsGroup {
-                                        models.forEachIndexed { index, m ->
-                                            if (index > 0) {
-                                                SettingsDivider()
+                                itemsIndexed(
+                                    items = models,
+                                    key = { _, m -> "model_$brandKey$m" }
+                                ) { index, m ->
+                                    val isFirstTarget = brandKey == grouped.firstKey() && index == 0
+                                    LazyGroupItem(
+                                        modifier = if (isFirstTarget) Modifier.onboardingTarget(OnboardingStep.SIMULATE_FETCH_DIALOG) else Modifier
+                                    ) {
+                                        FetchModelRow(
+                                            model = m,
+                                            metadata = modelMetadata[modelMetadataKey(providerId, m)],
+                                            onAdd = {
+                                                onAddModel(m)
+                                                onDismiss()
+                                                if (isOnboarding) {
+                                                    onOnboardingModelAdded?.invoke()
+                                                }
                                             }
-                                            val isFirstTarget = brandKey == grouped.firstKey() && index == 0
-                                            FetchModelRow(
-                                                model = m,
-                                                metadata = modelMetadata[modelMetadataKey(providerId, m)],
-                                                onAdd = {
-                                                    onAddModel(m)
-                                                    onDismiss()
-                                                    if (isOnboarding) {
-                                                        onOnboardingModelAdded?.invoke()
-                                                    }
-                                                },
-                                                modifier = if (isFirstTarget) Modifier.onboardingTarget(OnboardingStep.SIMULATE_FETCH_DIALOG) else Modifier
-                                            )
-                                        }
+                                        )
                                     }
                                 }
                             }
@@ -1894,32 +1894,34 @@ private fun FetchModelsDialog(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = 360.dp, max = 420.dp),
+                            // 末行留出边距，滚到底时卡片下缘不会被裁（#658）。
+                            contentPadding = PaddingValues(bottom = t.sm),
                             verticalArrangement = Arrangement.spacedBy(t.sm)
                         ) {
                             grouped.forEach { (brandKey, models) ->
                                 item(key = "header_$brandKey") {
                                     SettingsGroupHeader("${brandDisplayName(context, brandKey)} (${models.size})")
                                 }
-                                item(key = "card_$brandKey") {
-                                    SettingsGroup {
-                                        models.forEachIndexed { index, m ->
-                                            if (index > 0) {
-                                                SettingsDivider()
+                                itemsIndexed(
+                                    items = models,
+                                    key = { _, m -> "model_$brandKey$m" }
+                                ) { index, m ->
+                                    val isFirstTarget = isOnboarding && brandKey == grouped.firstKey() && index == 0
+                                    // 与设置页其他独立列表卡片一致：逐行一张卡片，无阴影（#658）。
+                                    LazyGroupItem(
+                                        modifier = if (isFirstTarget) Modifier.onboardingTarget(OnboardingStep.SIMULATE_FETCH_DIALOG) else Modifier
+                                    ) {
+                                        FetchModelRow(
+                                            model = m,
+                                            metadata = modelMetadata[modelMetadataKey(providerId, m)],
+                                            onAdd = {
+                                                onAddModel(m)
+                                                if (isOnboarding) {
+                                                    onDismiss()
+                                                    onOnboardingModelAdded?.invoke()
+                                                }
                                             }
-                                            val isFirstTarget = isOnboarding && brandKey == grouped.firstKey() && index == 0
-                                            FetchModelRow(
-                                                model = m,
-                                                metadata = modelMetadata[modelMetadataKey(providerId, m)],
-                                                onAdd = {
-                                                    onAddModel(m)
-                                                    if (isOnboarding) {
-                                                        onDismiss()
-                                                        onOnboardingModelAdded?.invoke()
-                                                    }
-                                                },
-                                                modifier = if (isFirstTarget) Modifier.onboardingTarget(OnboardingStep.SIMULATE_FETCH_DIALOG) else Modifier
-                                            )
-                                        }
+                                        )
                                     }
                                 }
                             }
