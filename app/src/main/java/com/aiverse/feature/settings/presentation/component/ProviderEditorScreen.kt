@@ -347,6 +347,7 @@ fun ProviderEditorScreen(
         dashboardRefreshInterval = initialProvider?.dashboardRefreshInterval ?: 5,
         customHeaders = customHeaders.filter { it.first.isNotBlank() }.toMap(),
         sortOrder = initialProvider?.sortOrder ?: -1,
+        pinned = initialProvider?.pinned ?: false,
         proxyEnabled = proxyEnabled,
         proxyType = proxyType,
         proxyHost = proxyHost,
