@@ -143,7 +143,7 @@ jobs:
       # 签名沿用上面已还原的正式版密钥（app/AiVerse.jks），三套方案都要有。
       # apksigner 默认按清单里的 minSdk 决定是否写 v1（本包 minSdk 26 → 不写 v1），
       # 所以显式传 --min-sdk-version 23 强制它写 v1；v2/v3 仍覆盖整份文件。
-      # fork PR 拿不到 Secrets 时保留 AGP 原始产物，只告警不失败（由 sign-fork-pr 工作流补签）。
+      # fork PR 拿不到 Secrets 时保留 AGP 原始产物，只告警不失败；fork 作者没有本仓库密钥，不再另行补签。
       - name: Sign debug APK (v1 + v2 + v3)
         run: |
           set -e
