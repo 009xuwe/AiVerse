@@ -7,12 +7,13 @@ import org.junit.Test
 
 class GhProxyTest {
 
-    /** 请求头：AppId 固定、版本号取 BuildConfig、签名是 SHA-256 的 Base64（32 字节 → 44 字符）。 */
+    /** 请求头：AppId / 方案号固定、版本号取 BuildConfig、签名是 SHA-256 的 Base64（32 字节 → 44 字符）。 */
     @Test
     fun headers_carry_app_id_version_and_signature() {
         val headers = GhProxy.headers("get", "/repos/x/y/releases/download/v1/a.apk", nowSeconds = 1765600000L)
 
         assertEquals("AiVerse", headers["X-AppId"])
+        assertEquals(GhProxy.KEY_ID.toString(), headers["X-Key-Id"])
         assertEquals(BuildConfig.VERSION_CODE.toString(), headers["X-App-Version"])
         assertEquals("1765600000", headers["X-Timestamp"])
         assertEquals(32, Base64.getDecoder().decode(headers["X-Signature"]).size)

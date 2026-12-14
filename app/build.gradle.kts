@@ -3,6 +3,7 @@ import java.security.KeyStore
 import java.security.MessageDigest
 import java.util.Collections
 import java.util.Properties
+import java.util.Random
 
 plugins {
     id("com.android.application")
@@ -161,33 +162,77 @@ androidComponents {
     }
 }
 
-// 自建镜像 gh-proxy.xyz 的签名密钥：构建期把密钥文本逐字节异或后写进 build 目录，
-// 由 CMake 编进 libaiverse_secret.so（见 src/main/cpp），dex / resources / BuildConfig 里都不留痕迹。
-// 没配置时只写一个 0x00 当结束标记，运行期解出来是空串，请求自动退回直连。
-// 注意密钥可能是任意字符（不一定是十六进制），所以必须按 UTF-8 存原文再异或，
+// 自建镜像 gh-proxy.xyz 的签名密钥：构建期把密钥文本拆成若干长度不一的片段、各段异或各自掩码，
+// 写进 build 目录，由 CMake 编进 libaiverse_secret.so（见 src/main/cpp），dex / resources /
+// BuildConfig 里都不留痕迹。运行期在 native 里拼装 →（证书指纹 + versionCode + 标签）派生 → 用完清零。
+// 同时生成等长伪密钥和一大块伪随机垃圾，让「so 里唯一那段随机字节」这种扫描方式找不到唯一解。
+// 没配置时片段为空，运行期拼出 0 字节、请求自动退回直连。
+// 注意密钥可能是任意字符（不一定是十六进制），必须按 UTF-8 存原文再异或，
 // 不能把两字符当十六进制解码，也不能让 JNI 按 UTF-8 直接构造字符串——否则会触发
 // "input is not valid Modified UTF-8" 的 JNI abort。
-val ghProxySecretMask = 0x5A
 val ghProxySecret = (System.getenv("GH_PROXY_SECRET")
     ?: project.findProperty("ghProxySecret") as String?).orEmpty()
 
 val ghProxySecretIncDir = layout.buildDirectory.dir("generated/ghproxy").get().asFile
 
+// 垃圾数据体积（KB）：越大越难「一眼挑出哪段是密钥」，代价是 so 与 APK 同步变大；
+// 0 只会保留最低限度的 64 字节噪声。三个 ABI 各编一份，按需调。
+val ghProxyDecoyKb = (project.findProperty("ghproxyDecoyKb") as String?)?.toIntOrNull() ?: 48
+
 val writeGhProxySecretInc = tasks.register("writeGhProxySecretInc") {
     val secret = ghProxySecret
-    // 掩码也先取成局部值：doLast 里直接引用脚本级属性会捕获 Gradle 脚本对象，
-    // 配置缓存无法序列化，任务执行时该引用即为 null。
-    val mask = ghProxySecretMask
-    val out = File(ghProxySecretIncDir, "secret_bytes.inc")
+    val decoyKb = ghProxyDecoyKb
+    val dir = ghProxySecretIncDir
     // 只把哈希当输入，密钥本身不进 task 快照与构建缓存元数据。
     inputs.property("secretFingerprint", secret.hashCode())
-    outputs.file(out)
+    inputs.property("decoyKb", decoyKb)
+    outputs.files(File(dir, "secret_fragments.inc"), File(dir, "decoy_bytes.inc"))
     doLast {
-        out.parentFile.mkdirs()
-        val bytes = secret.toByteArray(Charsets.UTF_8)
-            .map { (it.toInt() xor mask) and 0xFF }
-            .map { "0x%02x".format(it) } + "0x00"
-        out.writeText(bytes.joinToString(",\n", postfix = "\n"))
+        dir.mkdirs()
+        // 固定种子：同一次构建可复现，换密钥或换体积则布局随之变化。
+        val random = Random(secret.hashCode().toLong() * 0x9E3779B1L + decoyKb)
+
+        val frag = StringBuilder("// 由 :app:writeGhProxySecretInc 生成，勿手改。\n")
+        val raw = secret.toByteArray(Charsets.UTF_8)
+        if (raw.isEmpty()) {
+            frag.append("static const GhFrag kFrags[] = { {nullptr, 0, 0} };\n")
+        } else {
+            val chunks = mutableListOf<ByteArray>()
+            var cursor = 0
+            while (cursor < raw.size) {
+                // 2..6 字节一段：长度不齐，切出来的各段肉眼不像同一个整体。
+                val end = minOf(raw.size, cursor + 2 + random.nextInt(5))
+                chunks += raw.copyOfRange(cursor, end)
+                cursor = end
+            }
+            val masks = IntArray(chunks.size) { 1 + random.nextInt(255) }
+            chunks.forEachIndexed { index, chunk ->
+                frag.append("static const unsigned char kFrag$index[] = {")
+                frag.append(chunk.joinToString(",") { "0x%02x".format((it.toInt() xor masks[index]) and 0xFF) })
+                frag.append("};\n")
+            }
+            frag.append("static const GhFrag kFrags[] = {\n")
+            chunks.indices.forEach { index ->
+                frag.append("    {kFrag$index, ${chunks[index].size}u, ${masks[index]}u},\n")
+            }
+            frag.append("};\n")
+        }
+
+        val decoy = StringBuilder("// 由 :app:writeGhProxySecretInc 生成，勿手改。\n")
+        fun emitDecoy(name: String, size: Int) {
+            val bytes = ByteArray(size) { random.nextInt(256).toByte() }
+            decoy.append("static const unsigned char $name[] __attribute__((used)) = {")
+            decoy.append(bytes.joinToString(",") { "0x%02x".format(it.toInt() and 0xFF) })
+            decoy.append("};\n")
+        }
+        // 伪密钥长度对齐真实候选（32/48/64），让按长度筛选也筛不出唯一解。
+        emitDecoy("kDecoyKeyA", 33)
+        emitDecoy("kDecoyKeyB", 48)
+        emitDecoy("kDecoyKeyC", 64)
+        emitDecoy("kDecoyBig", decoyKb.coerceAtLeast(0) * 1024 + 64)
+
+        File(dir, "secret_fragments.inc").writeText(frag.toString())
+        File(dir, "decoy_bytes.inc").writeText(decoy.toString())
     }
 }
 
