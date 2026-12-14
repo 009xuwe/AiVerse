@@ -46,7 +46,7 @@ class PluginStoreSettingsRepository @Inject constructor(
 
     companion object {
         /** 内置公共镜像：没填过或留空都走它，用户填了自己的前缀则覆盖。 */
-        const val DEFAULT_DOWNLOAD_MIRROR = "https://gh.qlyyz.xyz/"
+        const val DEFAULT_DOWNLOAD_MIRROR = "https://gh-proxy.xyz/"
 
         private val KEY = stringPreferencesKey("download_mirror")
         private val SCHEME = Regex("https?://")

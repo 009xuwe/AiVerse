@@ -165,7 +165,7 @@ class PluginIndexClient @Inject constructor(
         // 与上游 AiCode 一致：单次 API 调用最多 60 秒（慢镜像下一次 release 列表能拉到 50 秒以上）。
         .callTimeout(60, java.util.concurrent.TimeUnit.SECONDS)
         .cache(null)
-        // 镜像加速（含用户手填的 gh.qlyyz.xyz）需要逐跳补签名头。
+        // 镜像加速（含用户手填的 gh-proxy.xyz）需要逐跳补签名头。
         .addNetworkInterceptor(com.aiverse.core.net.GhProxy.networkInterceptor)
         .build()
 

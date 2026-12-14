@@ -161,7 +161,7 @@ androidComponents {
     }
 }
 
-// 自建镜像 gh.qlyyz.xyz 的签名密钥：构建期把密钥文本逐字节异或后写进 build 目录，
+// 自建镜像 gh-proxy.xyz 的签名密钥：构建期把密钥文本逐字节异或后写进 build 目录，
 // 由 CMake 编进 libaiverse_secret.so（见 src/main/cpp），dex / resources / BuildConfig 里都不留痕迹。
 // 没配置时只写一个 0x00 当结束标记，运行期解出来是空串，请求自动退回直连。
 // 注意密钥可能是任意字符（不一定是十六进制），所以必须按 UTF-8 存原文再异或，
