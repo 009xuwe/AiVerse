@@ -110,6 +110,7 @@ Plugins come from third-party developers, so please verify the source is trustwo
 | Quick start | Settings → AI Vendors to add a model → Container & Images to pick local or SSH → new session and chat |
 | Changelog | [Releases](https://github.com/yhdmgf/AiVerse/releases) (all versions & notes) |
 | User guide | [Online docs](https://www.aivapp.cn): quick start, user manual and advanced guides (same content as the in-app docs) |
+| Developer guide | [Developing AiVerse from zero](docs/development-guide.en.md): toolchain, build types, signing, repository Secrets and every workflow explained |
 
 ## Star
 
@@ -130,7 +131,7 @@ If AiVerse is helpful to you, give it a [Star](https://github.com/yhdmgf/AiVerse
 - **Community**: join the [AiVerse QQ group](https://qm.qq.com/q/468hF5S7Ek) (group ID: 1139652342) for usage tips and questions
 - **Bug reports**: open an [Issue](https://github.com/yhdmgf/AiVerse/issues) with reproduction steps, device model and OS version
 - **Feature requests**: discuss your ideas in [Issues](https://github.com/yhdmgf/AiVerse/issues)
-- **Contributing**: submit a [Pull Request](https://github.com/yhdmgf/AiVerse/pulls)
+- **Contributing**: submit a [Pull Request](https://github.com/yhdmgf/AiVerse/pulls); read the [developer guide](docs/development-guide.en.md) first
 
 ## Acknowledgements
 
