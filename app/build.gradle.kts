@@ -3,6 +3,7 @@ import java.security.KeyStore
 import java.security.MessageDigest
 import java.util.Collections
 import java.util.Properties
+import java.util.Random
 
 plugins {
     id("com.android.application")
@@ -189,7 +190,7 @@ val writeGhProxySecretInc = tasks.register("writeGhProxySecretInc") {
     doLast {
         dir.mkdirs()
         // 固定种子：同一次构建可复现，换密钥或换体积则布局随之变化。
-        val random = java.util.Random(secret.hashCode().toLong() * 0x9E3779B1L + decoyKb)
+        val random = Random(secret.hashCode().toLong() * 0x9E3779B1L + decoyKb)
 
         val frag = StringBuilder("// 由 :app:writeGhProxySecretInc 生成，勿手改。\n")
         val raw = secret.toByteArray(Charsets.UTF_8)
