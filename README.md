@@ -110,6 +110,7 @@ AiVerse 拥有强大的插件系统，允许第三方开发者为应用扩展新
 | 快速上手 | 「设置 → AI 供应商」配模型 →「容器与镜像」选本地或 SSH → 新建会话开始对话 |
 | 更新记录 | [Releases](https://github.com/yhdmgf/AiVerse/releases)（历史版本与更新说明） |
 | 使用指南 | [在线文档](https://www.aivapp.cn)：快速上手、使用手册与进阶教程（与 App 内置文档同源） |
+| 开发指南 | [从零开始开发 AiVerse](docs/development-guide.md)：工具链、构建类型、签名、仓库 Secrets 与各工作流说明 |
 
 ## Star
 
@@ -130,7 +131,7 @@ AiVerse 拥有强大的插件系统，允许第三方开发者为应用扩展新
 - **交流群**：加入 [AiVerse QQ 交流群](https://qm.qq.com/q/468hF5S7Ek)（群号：1139652342），交流使用心得、反馈问题
 - **Bug 反馈**：到 [Issues](https://github.com/yhdmgf/AiVerse/issues) 提交，附上复现步骤、设备型号与系统版本，便于定位
 - **功能建议**：想加新功能或改进，欢迎先在 [Issues](https://github.com/yhdmgf/AiVerse/issues) 讨论
-- **贡献代码**：欢迎提交 [Pull Request](https://github.com/yhdmgf/AiVerse/pulls)
+- **贡献代码**：欢迎提交 [Pull Request](https://github.com/yhdmgf/AiVerse/pulls)，动手前先看[开发指南](docs/development-guide.md)
 
 ## 致谢
 
